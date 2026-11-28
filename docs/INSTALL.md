@@ -44,7 +44,7 @@ Automation can't check these. Try them first:
 - **Live Activity.** In the app, tap **Follow on Lock Screen**. Lock the phone: the trip should
   show on the Lock Screen. Unlock and go home: it should show in the Dynamic Island (long-press
   it for the expanded view).
-- **Lock Screen Refresh button.** On the Lock Screen Live Activity, tap **Refresh**. The times
+- **Lock Screen Refresh button.** On the Lock Screen Live Activity, tap the refresh (circular arrow) button. The times
   should update without opening the app.
 - **Smart widget.** Near Grove St it should show Grove St → 33rd St; elsewhere it should show
   the trip home to Grove St.
