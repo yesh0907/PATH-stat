@@ -70,7 +70,7 @@ jobs:
                 -resultBundlePath "$output/Tests.xcresult" > "$output/test.log" 2>&1 || status=$?
             fi
             printf '%s finished: %s (exit %s)\n' "$mode" "$(date -u +%FT%TZ)" "$status"
-            rg "CI boot start:|Test Suite 'Selected tests' started|Test Case .* (passed|failed)|error:|\*\* TEST" \
+            grep -E "CI boot start:|Test Suite 'Selected tests' started|Test Case .* (passed|failed)|error:|\*\* TEST" \
               "$output/test.log" || true
             [[ "$status" -eq 0 ]]
             if [[ "$mode" == combined ]]; then
@@ -78,7 +78,7 @@ jobs:
               xcrun xcresulttool get build-results --path "$output/Tests.xcresult" --compact
             fi
             xcrun xcresulttool export attachments --path "$output/Tests.xcresult" --output-path "$output/attachments"
-            rg -q offline-with-data "$output/attachments/manifest.json"
+            grep -q offline-with-data "$output/attachments/manifest.json"
             xcrun simctl shutdown "$udid" || true
             xcrun simctl delete "$udid"
             trap - EXIT
