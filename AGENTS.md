@@ -353,7 +353,9 @@ GitHub-owned actions are pinned to commit SHAs: `actions/checkout` v7.0.1, `acti
   from `WidgetTimeline.countdown(to:at:)` ("in N min" / "due" ≤ 60 s / "now"), kept correct by
   timeline entries at each train's minute boundaries (`arrival − k·60 s`, deduplicated) —
   entries within one timeline cost no reload budget; never m:ss or `.timer` style in the widget
-  (the Live Activity keeps its m:ss `Text(timerInterval:)`).
+  (the Live Activity keeps its m:ss `Text(timerInterval:)`). Minute boundaries are generated
+  only within the 3-hour `WidgetTimeline.countdownHorizon`, and the circular lock-screen ring
+  drains from `WidgetEntryState.nextSince` so it does not refill at each minute entry.
 - ActivityKit calls live only in `PATHStatWidgetUI/TrainActivities.swift`; Live Activity
   content is planned by PATHKit's `TrainActivityPlanner`. The intents in
   `PATHStatWidgetUI/TrainActivityIntents.swift` are `LiveActivityIntent`s compiled into both

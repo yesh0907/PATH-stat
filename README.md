@@ -70,8 +70,8 @@ On the Home Screen: `docs/screenshots/phase3/home-screen-widgets.png`, captured 
   → 33rd St), *Station & destination* (destinations limited to stations on one line from the
   chosen station), or *Nearest station* (a one-shot location fix when location is allowed for
   the app and widgets; otherwise Grove St → 33rd St with "Location unavailable").
-- **Shows** the trip, line colour and headsign, a live m:ss countdown ("Due" on arrival), the
-  arrival time, the following train(s) and "Updated … ago".
+- **Shows** the trip, line colour and headsign, the arrival clock time, a whole-minutes
+  countdown ("in N min" / "due" / "now"), the following train(s) and "Updated … ago".
 - **States**: no trains ("No trains predicted · Service may be suspended"), stale data (orange
   "Updated 14 min ago" after 10 min), offline (orange "Can't update" with the cached trains),
   and no data at all ("Can't reach PATH · Tap to open").
