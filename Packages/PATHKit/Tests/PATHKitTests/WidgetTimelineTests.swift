@@ -143,10 +143,8 @@ struct WidgetTimelineTests {
     // MARK: minute-boundary countdowns
 
     @Test func countdownRounding() {
-        let arrival = now.addingTimeInterval(1_000)
         func check(_ remaining: TimeInterval, _ expected: MinutesCountdown) {
             #expect(WidgetTimeline.countdown(to: now.addingTimeInterval(remaining), at: now) == expected)
-            _ = arrival
         }
         check(299, .minutes(4))
         check(300, .minutes(4))
@@ -185,6 +183,35 @@ struct WidgetTimelineTests {
             if sequence.last != value { sequence.append(value) }
         }
         #expect(sequence == [6, 5, 4, 3, 2, 1, 0])  // minutes(5)…minutes(1), due, now
+    }
+
+    @Test func nextSinceStaysStableWhileSameTrainIsNext() throws {
+        let firstArrival = now.addingTimeInterval(300.5)
+        let secondArrival = now.addingTimeInterval(900.5)
+        let result = WidgetTimeline.make(trip: trip, snapshot: snapshot([300.5, 900.5]), fetchFailed: false, now: now)
+        let firstIsNext = result.entries.filter { $0.trains.first?.arrival == firstArrival }
+        #expect(firstIsNext.count > 2)
+        #expect(firstIsNext.allSatisfy { $0.nextSince == now })
+        let rollover = try #require(result.entries.first { $0.trains.first?.arrival == secondArrival })
+        #expect(rollover.nextSince == rollover.date)
+    }
+
+    @Test func distantTrainCountdownEntriesAreHorizonBounded() throws {
+        let started = Date()
+        let result = WidgetTimeline.make(
+            trip: trip,
+            snapshot: snapshot([10 * 24 * 60 * 60]),
+            fetchFailed: false,
+            now: now
+        )
+        #expect(Date().timeIntervalSince(started) < 1)
+        #expect(result.entries.count <= Int(WidgetTimeline.countdownHorizon / 60) + 10)
+        let train = try #require(result.entries[0].trains.first)
+        var isMinutes = false
+        if case .minutes = result.entries[0].countdown(for: train) {
+            isMinutes = true
+        }
+        #expect(isMinutes)
     }
 
     @Test func noTwoConsecutiveEntriesAreVisuallyEqual() {

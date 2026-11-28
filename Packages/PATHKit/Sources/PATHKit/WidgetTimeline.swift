@@ -18,13 +18,17 @@ public struct WidgetEntryState: Sendable, Hashable {
     public let trains: [TrainArrival]
     public let fetchedAt: Date?
     public let status: Status
+    /// When the current next train (`trains.first`) first became next in this timeline;
+    /// a stable start for progress rings.
+    public let nextSince: Date
 
-    public init(date: Date, trip: Trip, trains: [TrainArrival], fetchedAt: Date?, status: Status) {
+    public init(date: Date, trip: Trip, trains: [TrainArrival], fetchedAt: Date?, status: Status, nextSince: Date? = nil) {
         self.date = date
         self.trip = trip
         self.trains = trains
         self.fetchedAt = fetchedAt
         self.status = status
+        self.nextSince = nextSince ?? date
     }
 }
 
@@ -70,6 +74,8 @@ public enum WidgetTimeline {
     public static let refreshInterval: TimeInterval = 15 * 60
     public static let retryInterval: TimeInterval = 5 * 60
     public static let idleInterval: TimeInterval = 30 * 60
+    /// Countdown minute-boundary entries reach at most this far into the future.
+    public static let countdownHorizon: TimeInterval = 3 * 60 * 60
     /// At most this many seconds remaining shows as "due" instead of minutes.
     public static let dueThreshold: TimeInterval = 60
 
@@ -86,10 +92,12 @@ public enum WidgetTimeline {
 
     /// - Entries at `now`, each train's arrival, each train's `arrival + departedGrace`,
     ///   `fetchedAt + staleAfter`, and every minute boundary `arrival - k*60` (k = 1, 2, …)
-    ///   of every upcoming train while ≥ `now` — the instants just after which the shown
-    ///   whole-minutes countdown drops, so the countdown text stays correct between reloads.
-    ///   Only dates ≥ `now`, deduplicated and sorted; entries identical to the previous one in
-    ///   (status, trains, countdowns) are dropped (the first entry, at `now`, is always kept).
+    ///   in `[now, now + countdownHorizon]` of every upcoming train — the instants just after
+    ///   which the shown whole-minutes countdown drops, so the countdown text stays correct
+    ///   between reloads. Only dates ≥ `now`, deduplicated and sorted; entries identical to
+    ///   the previous one in (status, trains, countdowns) are dropped (the first entry, at
+    ///   `now`, is always kept). `nextSince` then carries forward unchanged while consecutive
+    ///   entries share the same next train.
     /// - Each entry lists up to `maxTrains` trains with `arrival + departedGrace` after its date.
     /// - Status: no snapshot → one `.unavailable` entry. Otherwise, per entry with `shown` trains:
     ///   `fetchFailed` → `.offline` (`.unavailable` when no trains remain at that date);
@@ -118,7 +126,9 @@ public enum WidgetTimeline {
             dates.insert(train.arrival)
             dates.insert(train.arrival.addingTimeInterval(grace))
             if train.arrival > now {
-                var boundary = train.arrival.addingTimeInterval(-60)
+                let horizonEnd = now.addingTimeInterval(countdownHorizon)
+                let k0 = max(1, Int(ceil(train.arrival.timeIntervalSince(horizonEnd) / 60)))
+                var boundary = train.arrival.addingTimeInterval(-TimeInterval(k0) * 60)
                 while boundary >= now {
                     dates.insert(boundary)
                     boundary = boundary.addingTimeInterval(-60)
@@ -156,6 +166,27 @@ public enum WidgetTimeline {
             }
             entries.append(entry)
         }
+
+        var withNextSince: [WidgetEntryState] = []
+        for entry in entries {
+            let start: Date
+            if let previous = withNextSince.last,
+               let first = entry.trains.first,
+               first == previous.trains.first {
+                start = previous.nextSince
+            } else {
+                start = entry.date
+            }
+            withNextSince.append(WidgetEntryState(
+                date: entry.date,
+                trip: entry.trip,
+                trains: entry.trains,
+                fetchedAt: entry.fetchedAt,
+                status: entry.status,
+                nextSince: start
+            ))
+        }
+        entries = withNextSince
 
         let reloadAt: Date
         if fetchFailed {
