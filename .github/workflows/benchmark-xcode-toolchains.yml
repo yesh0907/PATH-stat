@@ -34,10 +34,11 @@ jobs:
             esac
             xcodebuild -version
             udid=$(xcrun simctl list --json | jq -er --arg version "$version" '
-              first(.runtimes[] | select(.isAvailable and .version == $version and (.identifier | contains(".iOS-"))))
-              .identifier as $runtime
-              | first(.devices[$runtime][] | select(.isAvailable and .name == "iPhone 18 Pro Max"))
-              | .udid')
+              .devices as $devices
+              | first(.runtimes[] | select(.isAvailable and .version == $version and (.identifier | contains(".iOS-")))
+                  | .identifier as $runtime | $devices[$runtime][]?
+                  | select(.isAvailable and .name == "iPhone 18 Pro Max") | .udid)
+                // error("No available iPhone 18 Pro Max on iOS " + $version)')
             destination="platform=iOS Simulator,id=$udid"
             output="$RUNNER_TEMP/xcode-$version"
             mkdir -p "$output"
