@@ -1,0 +1,62 @@
+name: Benchmark Xcode toolchains
+
+on:
+  push:
+    branches: [devin/1795892400-benchmark-xcode-toolchains]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Xcode comparison (${{ matrix.order }})
+    runs-on: xcode-27
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ['27.0 27.2', '27.2 27.0']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compare toolchains on one runner
+        shell: bash
+        env:
+          VERSIONS: ${{ matrix.order }}
+        run: |
+          unset PATH_LIVE
+          read -r -a versions <<< "$VERSIONS"
+          for version in "${versions[@]}"; do
+            case "$version" in
+              27.0) export DEVELOPER_DIR=/Applications/Xcode_27.app/Contents/Developer ;;
+              27.2) export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer ;;
+            esac
+            xcodebuild -version
+            udid=$(xcrun simctl list --json | jq -er --arg version "$version" '
+              first(.runtimes[] | select(.isAvailable and .version == $version and (.identifier | contains(".iOS-"))))
+              .identifier as $runtime
+              | first(.devices[$runtime][] | select(.isAvailable and .name == "iPhone 18 Pro Max"))
+              | .udid')
+            destination="platform=iOS Simulator,id=$udid"
+            output="$RUNNER_TEMP/xcode-$version"
+            mkdir -p "$output"
+            printf 'Xcode %s build start: %s\n' "$version" "$(date -u +%FT%TZ)"
+            xcodebuild build-for-testing -quiet -project PATHStat.xcodeproj -scheme PATHStat \
+              -destination "$destination" -derivedDataPath "$output/DerivedData" \
+              -skipPackagePluginValidation -skipMacroValidation -enableCodeCoverage NO \
+              CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO
+            printf 'Xcode %s boot start: %s\n' "$version" "$(date -u +%FT%TZ)"
+            xcrun simctl bootstatus "$udid" -b
+            printf 'Xcode %s test start: %s\n' "$version" "$(date -u +%FT%TZ)"
+            shopt -s nullglob
+            test_runs=("$output/DerivedData/Build/Products/"*.xctestrun)
+            [[ ${#test_runs[@]} -eq 1 ]]
+            xcodebuild test-without-building -xctestrun "${test_runs[0]}" \
+              -destination "$destination" -destination-timeout 120 -parallel-testing-enabled NO \
+              -retry-tests-on-failure -test-iterations 2 -enableCodeCoverage NO \
+              -only-testing:PATHStatUITests/PATHStatUITests/testOfflineWithDataShowsBanner \
+              -resultBundlePath "$output/Tests.xcresult" CODE_SIGNING_ALLOWED=NO
+            printf 'Xcode %s test finished: %s\n' "$version" "$(date -u +%FT%TZ)"
+            xcrun simctl shutdown "$udid"
+          done
