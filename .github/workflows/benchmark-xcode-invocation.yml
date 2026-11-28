@@ -1,0 +1,82 @@
+name: Benchmark Xcode invocation count
+
+on:
+  push:
+    branches: [devin/1795894050-benchmark-xcode-single-invocation]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Xcode invocation comparison (${{ matrix.order }})
+    runs-on: xcode-27
+    timeout-minutes: 29
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ['split combined', 'combined split']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compare split and combined commands
+        shell: bash
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          ORDER: ${{ matrix.order }}
+        run: |
+          unset PATH_LIVE
+          xcodebuild -version
+          runtime=$(xcrun simctl list -j runtimes | jq -er '
+            first(.runtimes[] | select(.isAvailable and .version == "27.2"
+              and (.identifier | contains(".iOS-"))) | .identifier)')
+          read -r -a modes <<< "$ORDER"
+          shopt -s nullglob
+          selector=-only-testing:PATHStatUITests/PATHStatUITests/testOfflineWithDataShowsBanner
+          for mode in "${modes[@]}"; do
+            output="$RUNNER_TEMP/xcode-$mode"
+            mkdir -p "$output"
+            udid=$(xcrun simctl create "PATHStat $mode" com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max "$runtime")
+            trap 'xcrun simctl delete "$udid" || true' EXIT
+            destination="platform=iOS Simulator,id=$udid"
+            project_flags=(-project PATHStat.xcodeproj -scheme PATHStat -derivedDataPath "$output/DerivedData"
+              -skipPackagePluginValidation -skipMacroValidation ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO)
+            test_flags=(-destination-timeout 120 -parallel-testing-enabled NO -retry-tests-on-failure
+              -test-iterations 2 "$selector")
+            common_flags=(-destination "$destination" -enableCodeCoverage NO CODE_SIGNING_ALLOWED=NO)
+            printf '%s start: %s\n' "$mode" "$(date -u +%FT%TZ)"
+            status=0
+            if [[ "$mode" == split ]]; then
+              xcodebuild build-for-testing -quiet "${project_flags[@]}" "${common_flags[@]}" \
+                -resultBundlePath "$output/Build.xcresult"
+              printf 'Split boot start: %s\n' "$(date -u +%FT%TZ)"
+              xcrun simctl bootstatus "$udid" -b
+              test_runs=("$output/DerivedData/Build/Products/"*.xctestrun)
+              [[ ${#test_runs[@]} -eq 1 ]]
+              printf 'Split test start: %s\n' "$(date -u +%FT%TZ)"
+              xcodebuild test-without-building -xctestrun "${test_runs[0]}" \
+                "${test_flags[@]}" "${common_flags[@]}" -resultBundlePath "$output/Tests.xcresult" \
+                > "$output/test.log" 2>&1 || status=$?
+            else
+              # Xcode puts the scheme action's environment in the build log.
+              env -i HOME="$HOME" PATH="$PATH" TMPDIR="$TMPDIR" USER="$USER" LOGNAME="$LOGNAME" \
+                DEVELOPER_DIR="$DEVELOPER_DIR" NSUnbufferedIO=YES \
+                PATHSTAT_CI_SIMULATOR_UDID="$udid" PATHSTAT_CI_SIMULATOR_READY="$output/ready" \
+                xcodebuild test "${project_flags[@]}" "${test_flags[@]}" "${common_flags[@]}" \
+                -resultBundlePath "$output/Tests.xcresult" > "$output/test.log" 2>&1 || status=$?
+            fi
+            printf '%s finished: %s (exit %s)\n' "$mode" "$(date -u +%FT%TZ)" "$status"
+            rg "CI boot start:|Test Suite 'Selected tests' started|Test Case .* (passed|failed)|error:|\*\* TEST" \
+              "$output/test.log" || true
+            [[ "$status" -eq 0 ]]
+            if [[ "$mode" == combined ]]; then
+              [[ -f "$output/ready" ]]
+              xcrun xcresulttool get build-results --path "$output/Tests.xcresult" --compact
+            fi
+            xcrun xcresulttool export attachments --path "$output/Tests.xcresult" --output-path "$output/attachments"
+            rg -q offline-with-data "$output/attachments/manifest.json"
+            xcrun simctl shutdown "$udid" || true
+            xcrun simctl delete "$udid"
+            trap - EXIT
+          done

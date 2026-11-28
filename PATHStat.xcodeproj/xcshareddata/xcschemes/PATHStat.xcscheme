@@ -6,6 +6,14 @@
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
       buildArchitectures = "Automatic">
+      <PostActions>
+         <ExecutionAction ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Wait for CI simulator"
+               scriptText = "if [ -n &quot;$PATHSTAT_CI_SIMULATOR_UDID&quot; ]; then echo &quot;CI boot start: $(date -u +%FT%TZ)&quot;; xcrun simctl bootstatus &quot;$PATHSTAT_CI_SIMULATOR_UDID&quot; -b &amp;&amp; touch &quot;$PATHSTAT_CI_SIMULATOR_READY&quot;; fi">
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
