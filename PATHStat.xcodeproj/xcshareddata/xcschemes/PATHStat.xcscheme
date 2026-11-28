@@ -6,14 +6,6 @@
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
       buildArchitectures = "Automatic">
-      <PostActions>
-         <ExecutionAction ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
-            <ActionContent
-               title = "Wait for CI simulator"
-               scriptText = "if [ -n &quot;$PATHSTAT_CI_SIMULATOR_UDID&quot; ]; then echo &quot;CI boot start: $(date -u +%FT%TZ)&quot;; xcrun simctl bootstatus &quot;$PATHSTAT_CI_SIMULATOR_UDID&quot; -b &amp;&amp; touch &quot;$PATHSTAT_CI_SIMULATOR_READY&quot;; fi">
-            </ActionContent>
-         </ExecutionAction>
-      </PostActions>
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
@@ -37,6 +29,14 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES"
       shouldAutocreateTestPlan = "YES">
+      <PreActions>
+         <ExecutionAction ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Wait for boot before testing"
+               scriptText = "if [ -n &quot;$PATHSTAT_CI_TEST_BOOT_UDID&quot; ]; then /usr/bin/perl -e 'alarm shift; exec @ARGV' 300 /usr/bin/xcrun simctl bootstatus &quot;$PATHSTAT_CI_TEST_BOOT_UDID&quot; &amp;&amp; date -u +%FT%TZ &gt; &quot;$PATHSTAT_CI_TEST_BOOT_READY&quot;; fi">
+            </ActionContent>
+         </ExecutionAction>
+      </PreActions>
       <Testables>
          <TestableReference
             skipped = "NO">

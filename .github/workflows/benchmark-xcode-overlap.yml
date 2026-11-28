@@ -1,0 +1,90 @@
+name: Benchmark overlapping Xcode startup and simulator boot
+
+on:
+  push:
+    branches: [devin/1795894050-benchmark-xcode-single-invocation]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Simulator boot comparison (${{ matrix.order }})
+    runs-on: xcode-27
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ['split overlap', 'overlap split']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Benchmark the simulator boot sequence
+        shell: bash
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          ORDER: ${{ matrix.order }}
+          NSUnbufferedIO: 'YES'
+        run: |
+          unset PATH_LIVE
+          inventory=$(xcrun simctl list --json)
+          selected=$(jq -er '
+            .devices as $devices
+            | first(.runtimes[] | select(.isAvailable and .version == "27.2"
+              and (.identifier | contains(".iOS-"))) | .identifier as $runtime
+              | $devices[$runtime][]? | select(.isAvailable and .name == "iPhone 18 Pro Max")
+              | [$runtime, .udid] | @tsv) // error("No available iPhone 18 Pro Max")' <<< "$inventory")
+          IFS=$'\t' read -r runtime build_udid <<< "$selected"
+          mkdir -p "$RUNNER_TEMP/overlap-benchmark"
+          dd="$RUNNER_TEMP/overlap-benchmark/DerivedData"
+          xcodebuild build-for-testing -quiet -project PATHStat.xcodeproj -scheme PATHStat \
+            -destination "platform=iOS Simulator,id=$build_udid" -derivedDataPath "$dd" \
+            -skipPackagePluginValidation -skipMacroValidation -enableCodeCoverage NO \
+            CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO
+          shopt -s nullglob
+          test_runs=("$dd/Build/Products/"*.xctestrun)
+          [[ ${#test_runs[@]} -eq 1 ]]
+          read -r -a modes <<< "$ORDER"
+          for mode in "${modes[@]}"; do
+            output="$RUNNER_TEMP/overlap-benchmark/$mode"
+            mkdir -p "$output"
+            udid=$(xcrun simctl create "PATHStat $mode" com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max "$runtime")
+            trap 'xcrun simctl delete "$udid" || true' EXIT
+            test_flags=(-destination "platform=iOS Simulator,id=$udid" -destination-timeout 120
+              -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2
+              -enableCodeCoverage NO -only-testing:PATHStatUITests/PATHStatUITests/testOfflineWithDataShowsBanner
+              -resultBundlePath "$output/Tests.xcresult" CODE_SIGNING_ALLOWED=NO)
+            printf '%s boot start: %s\n' "$mode" "$(date -u +%FT%TZ)"
+            status=0
+            if [[ "$mode" == split ]]; then
+              /usr/bin/perl -e 'alarm shift; exec @ARGV' 300 /usr/bin/xcrun simctl bootstatus "$udid" -b
+              printf 'split Xcode start: %s\n' "$(date -u +%FT%TZ)"
+              xcodebuild test-without-building -xctestrun "${test_runs[0]}" "${test_flags[@]}" \
+                > "$output/test.log" 2>&1 || status=$?
+            else
+              xcrun simctl boot "$udid" > "$output/boot.log" 2>&1 &
+              boot_pid=$!
+              printf 'overlap Xcode start: %s\n' "$(date -u +%FT%TZ)"
+              env -i HOME="$HOME" PATH="$PATH" TMPDIR="$TMPDIR" USER="$USER" LOGNAME="$LOGNAME" \
+                DEVELOPER_DIR="$DEVELOPER_DIR" NSUnbufferedIO=YES \
+                PATHSTAT_CI_TEST_BOOT_UDID="$udid" PATHSTAT_CI_TEST_BOOT_READY="$output/ready" \
+                xcodebuild test-without-building -project PATHStat.xcodeproj -scheme PATHStat \
+                -derivedDataPath "$dd" -skipPackagePluginValidation -skipMacroValidation "${test_flags[@]}" \
+                > "$output/test.log" 2>&1 || status=$?
+              wait "$boot_pid" || cat "$output/boot.log"
+            fi
+            printf '%s finished: %s (exit %s)\n' "$mode" "$(date -u +%FT%TZ)" "$status"
+            grep -E "Command line invocation:|Test Suite 'Selected tests' started|Test Case .* (passed|failed)|error:" \
+              "$output/test.log" || true
+            [[ "$status" -eq 0 ]]
+            if [[ "$mode" == overlap ]]; then
+              printf 'overlap ready: %s\n' "$(cat "$output/ready")"
+              [[ -s "$output/ready" ]]
+            fi
+            xcrun xcresulttool export attachments --path "$output/Tests.xcresult" --output-path "$output/attachments"
+            grep -q offline-with-data "$output/attachments/manifest.json"
+            xcrun simctl shutdown "$udid" || true
+            xcrun simctl delete "$udid"
+            trap - EXIT
+          done
