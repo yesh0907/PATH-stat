@@ -1,0 +1,66 @@
+name: Benchmark simulator inventory
+
+on:
+  push:
+    branches: [devin/1795892600-benchmark-simulator-inventory]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Simulator inventory (${{ matrix.inventory }})
+    runs-on: xcode-27
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        inventory: [image, single-device]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run simulator smoke test
+        shell: bash
+        env:
+          INVENTORY: ${{ matrix.inventory }}
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          NSUnbufferedIO: 'YES'
+        run: |
+          unset PATH_LIVE
+          xcodebuild -version
+          inventory=$(xcrun simctl list --json)
+          udid=$(jq -er '
+            first(.runtimes[] | select(.isAvailable and .version == "27.2" and (.identifier | contains(".iOS-"))))
+            .identifier as $runtime
+            | first(.devices[$runtime][] | select(.isAvailable and .name == "iPhone 18 Pro Max"))
+            | .udid' <<< "$inventory")
+          printf 'Inventory setup started: %s\n' "$(date -u +%FT%TZ)"
+          if [[ "$INVENTORY" == single-device ]]; then
+            unused=$(jq -r --arg keep "$udid" '
+              .devices[][] | select(.udid != $keep and .state == "Shutdown") | .udid' <<< "$inventory")
+            if [[ -n "$unused" ]]; then
+              xargs -n 30 xcrun simctl delete <<< "$unused"
+            fi
+          fi
+          xcrun simctl list devices --json | jq '[.devices[][]] | length'
+          destination="platform=iOS Simulator,id=$udid"
+          output="$RUNNER_TEMP/inventory"
+          mkdir -p "$output"
+          printf 'Build start: %s\n' "$(date -u +%FT%TZ)"
+          xcodebuild build-for-testing -quiet -project PATHStat.xcodeproj -scheme PATHStat \
+            -destination "$destination" -derivedDataPath "$output/DerivedData" \
+            -skipPackagePluginValidation -skipMacroValidation -enableCodeCoverage NO \
+            CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO
+          printf 'Boot start: %s\n' "$(date -u +%FT%TZ)"
+          xcrun simctl bootstatus "$udid" -b
+          printf 'Test start: %s\n' "$(date -u +%FT%TZ)"
+          shopt -s nullglob
+          test_runs=("$output/DerivedData/Build/Products/"*.xctestrun)
+          [[ ${#test_runs[@]} -eq 1 ]]
+          xcodebuild test-without-building -xctestrun "${test_runs[0]}" \
+            -destination "$destination" -destination-timeout 120 -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 -enableCodeCoverage NO \
+            -only-testing:PATHStatUITests/PATHStatUITests/testOfflineWithDataShowsBanner \
+            -resultBundlePath "$output/Tests.xcresult" CODE_SIGNING_ALLOWED=NO
+          printf 'Test finished: %s\n' "$(date -u +%FT%TZ)"
