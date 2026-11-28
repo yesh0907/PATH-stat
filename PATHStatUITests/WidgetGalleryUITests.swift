@@ -9,7 +9,20 @@ final class WidgetGalleryUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    @MainActor func testLive() { check("live", expecting: "Updated") }
+    @MainActor func testLive() {
+        check("live", expecting: "Updated")
+        // Row labels read "… arrives 8:42 PM, in 4 min".
+        let app = XCUIApplication()
+        let predicate = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", ", in ", " min")
+        for family in ["systemSmall", "systemMedium"] {
+            let widget = app.descendants(matching: .any)["widget-\(family)"].firstMatch
+            let rows = widget.descendants(matching: .any).matching(predicate).firstMatch
+            XCTAssertTrue(rows.exists, "\(family) rows label should include a minutes countdown")
+        }
+    }
+    @MainActor func testDue() {
+        check("due", expecting: "due")
+    }
     @MainActor func testStale() { check("stale", expecting: "Updated") }
     @MainActor func testOffline() { check("offline", expecting: "Can't update") }
     @MainActor func testUnavailable() { check("unavailable", expecting: "Can't reach PATH") }
