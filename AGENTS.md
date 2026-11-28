@@ -244,7 +244,7 @@ Jobs (all in `.github/workflows/ci.yml`):
   data path. After the build, `simctl boot` runs concurrently with the startup of
   `xcodebuild test-without-building` using the same project, scheme and derived data path.
   The scheme's CI-only TestAction pre-action uses `.github/scripts/wait-for-simulator.sh`
-  to wait up to five minutes for `simctl bootstatus` and write a readiness timestamp. CI
+  to wait up to five minutes with `simctl bootstatus -b` and write a readiness timestamp. CI
   requires the timestamp and a successful Xcode exit. Xcode gets an `env -i` allowlist because
   scheme actions can log their environment. Failed tests retry once. Local builds avoid
   the multi-minute downloads observed when restoring Xcode compiler caches or transferring
