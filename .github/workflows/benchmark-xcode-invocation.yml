@@ -30,7 +30,7 @@ jobs:
           xcodebuild -version
           runtime=$(xcrun simctl list --json | jq -er '
             .devices as $devices
-            first(.runtimes[] | select(.isAvailable and .version == "27.2"
+            | first(.runtimes[] | select(.isAvailable and .version == "27.2"
               and (.identifier | contains(".iOS-"))) | .identifier as $runtime
               | $devices[$runtime][]? | select(.isAvailable and .name == "iPhone 18 Pro Max")
               | $runtime) // error("No runtime with an available iPhone 18 Pro Max")')
