@@ -195,16 +195,15 @@ jobs:
             -skipPackagePluginValidation -skipMacroValidation -enableCodeCoverage NO \
             CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO
 
-      # Building while the simulator boots was slower on the hosted runners.
-      - name: Boot simulator and wait
-        env:
-          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
-        timeout-minutes: 5
-        run: xcrun simctl bootstatus "$SIMULATOR_UDID" -b
-
+      # Boot overlaps Xcode's test startup (after the compile: booting during the build was slower).
+      # The scheme's TestAction pre-action runs .github/scripts/wait-for-simulator.sh, which blocks
+      # (300 s limit) until the simulator is ready and writes the marker the gate below checks.
+      # Xcode runs scheme actions with the caller's environment and may log it, so xcodebuild gets
+      # an allowlist, never the job's secrets. The script path is the checked-out workspace one.
       - name: Run simulator tests
         # Keep time for Xcode to finalize the result bundle after a slow retry.
-        timeout-minutes: 18
+        # 5 min boot wait + 18 min tests.
+        timeout-minutes: 23
         env:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
           SELECTORS: ${{ matrix.selectors }}
@@ -212,18 +211,22 @@ jobs:
           printf 'Test shell entered: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           unset PATH_LIVE
           read -r -a selectors <<< "$SELECTORS"
-          shopt -s nullglob
-          test_runs=("$RUNNER_TEMP/PATHStatDerivedData/Build/Products/"*.xctestrun)
-          if [[ ${#test_runs[@]} -ne 1 ]]; then
-            echo "::error::Expected one PATHStat .xctestrun file, found ${#test_runs[@]}"
-            exit 1
-          fi
+          boot_dir=$(mktemp -d "$RUNNER_TEMP/pathstat-boot.XXXXXX")
+          ready="$boot_dir/ready"
+          xcrun simctl boot "$SIMULATOR_UDID" > "$boot_dir/boot.log" 2>&1 &
+          boot_pid=$!
           # -retry-tests-on-failure -test-iterations 2 only re-runs tests that failed (at most
           # one extra attempt each); it does not run the suite twice.
-          # Xcode's own "Test Suite ... started at" lines give the first-suite time; this is the start.
           printf 'xcodebuild test-without-building start: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           status=0
-          xcodebuild test-without-building -xctestrun "${test_runs[0]}" \
+          env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" USER="${USER:-}" LOGNAME="${LOGNAME:-}" \
+            ${DEVELOPER_DIR:+DEVELOPER_DIR="$DEVELOPER_DIR"} \
+            NSUnbufferedIO=YES \
+            PATHSTAT_CI_TEST_BOOT_UDID="$SIMULATOR_UDID" PATHSTAT_CI_TEST_BOOT_READY="$ready" \
+            PATHSTAT_CI_WAIT_SCRIPT="$GITHUB_WORKSPACE/.github/scripts/wait-for-simulator.sh" \
+            xcodebuild test-without-building -project PATHStat.xcodeproj -scheme PATHStat \
+            -derivedDataPath "$RUNNER_TEMP/PATHStatDerivedData" \
+            -skipPackagePluginValidation -skipMacroValidation \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 120 \
             -parallel-testing-enabled NO \
@@ -233,6 +236,20 @@ jobs:
             "${selectors[@]}" \
             CODE_SIGNING_ALLOWED=NO || status=$?
           printf 'xcodebuild test-without-building finished: %s (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status"
+          # simctl boot can return nonzero when the simulator was already booted.
+          boot_status=0
+          wait "$boot_pid" || boot_status=$?
+          if [[ ! -s "$ready" ]]; then
+            echo "::error::Simulator readiness marker missing: the scheme pre-action did not confirm the boot (simctl boot exit $boot_status)"
+            cat "$boot_dir/boot.log"
+            if [[ -f "$boot_dir/wait.log" ]]; then cat "$boot_dir/wait.log"; fi
+            [[ "$status" -ne 0 ]] || status=1
+          elif [[ "$boot_status" -ne 0 ]]; then
+            echo "simctl boot exited $boot_status but the simulator became ready at $(cat "$ready"):"
+            cat "$boot_dir/boot.log"
+          else
+            printf 'Simulator ready: %s\n' "$(cat "$ready")"
+          fi
           exit "$status"
 
       - name: Export UI-test screenshots
