@@ -29,6 +29,14 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES"
       shouldAutocreateTestPlan = "YES">
+      <PreActions>
+         <ExecutionAction ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Wait for CI simulator boot"
+               scriptText = "if [ -n &quot;$PATHSTAT_CI_TEST_BOOT_UDID&quot; ]; then /bin/bash &quot;$PATHSTAT_CI_WAIT_SCRIPT&quot;; fi">
+            </ActionContent>
+         </ExecutionAction>
+      </PreActions>
       <Testables>
          <TestableReference
             skipped = "NO">

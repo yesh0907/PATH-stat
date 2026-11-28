@@ -241,9 +241,13 @@ Jobs (all in `.github/workflows/ci.yml`):
 - `tests` (matrix, `xcode-27`, `fail-fast: false`): five shards, each with one simulator
   (`-parallel-testing-enabled NO`). CI prefers iPhone 18 Pro Max, iPhone 18 Pro, then iPhone 17
   for the layout checks. Each shard runs an unsigned `build-for-testing` into a local derived
-  data path, then uses `simctl bootstatus -b` to boot and wait for the simulator.
-  `test-without-building` uses the generated `.xctestrun` and retries failed tests once. Local builds
-  avoid the multi-minute downloads observed when restoring Xcode compiler caches or transferring
+  data path. After the build, `simctl boot` runs concurrently with the startup of
+  `xcodebuild test-without-building` using the same project, scheme and derived data path.
+  The scheme's CI-only TestAction pre-action uses `.github/scripts/wait-for-simulator.sh`
+  to wait up to five minutes with `simctl bootstatus -b` and write a readiness timestamp. CI
+  requires the timestamp and a successful Xcode exit. Xcode gets an `env -i` allowlist because
+  scheme actions can log their environment. Failed tests retry once. Local builds avoid
+  the multi-minute downloads observed when restoring Xcode compiler caches or transferring
   shared build products. The package job still caches PATHKit's SwiftPM build. Shards:
   - `core`: `PATHKitTests` + `PATHStatUITests/PATHStatUITests`
   - `feedback-a`: `testSendViaButton`, `testQueuedWithoutToken` and `testRemoveScreenshot`
