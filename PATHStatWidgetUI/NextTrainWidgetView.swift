@@ -385,7 +385,7 @@ struct CircularWidgetView: View {
     var rendersInApp = false
 
     var body: some View {
-        if let next = state.next, state.nextSince < next.arrival {
+        if let next = state.next, next.arrival > state.date {
             Group {
                 if rendersInApp {
                     ZStack {
