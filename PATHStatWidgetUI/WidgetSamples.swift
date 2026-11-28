@@ -28,23 +28,38 @@ enum WidgetSampleState: String, CaseIterable, Sendable {
             snapshot = nil
         case .noTrains:
             snapshot = .sampleNoTrains(now: now)
-        case .live, .due, .stale, .offline:
+        case .due:
+            snapshot = dueSnapshot(trip: trip, now: now)
+        case .live, .stale, .offline:
             // Upcoming trains relative to `now`, but fetched `fetchedAgo` earlier.
-            snapshot = PATHSnapshot(fetchedAt: now.addingTimeInterval(-fetchedAgo), boards: PATHSnapshot.sampleTrains(now: now).boards)
+            snapshot = sampleSnapshot(now: now, shift: 0)
         }
         return WidgetTimeline.make(trip: trip, snapshot: snapshot, fetchFailed: self == .offline || self == .unavailable, now: now)
     }
 
-    /// The first entry of `timeline(trip:now:)` — except `.due`, which picks the first entry
-    /// whose next train's countdown is `.due` (falling back to the first entry).
+    /// The first entry of `timeline(trip:now:)`.
     func entry(trip: Trip = .groveTo33rd, now: Date) -> WidgetEntryState {
-        let entries = timeline(trip: trip, now: now).entries
-        if self == .due,
-           let due = entries.first(where: { entry in
-               entry.trains.first.map { entry.countdown(for: $0) == .due } ?? false
-           }) {
-            return due
+        timeline(trip: trip, now: now).entries[0]
+    }
+
+    /// Upcoming trains relative to `now - shift`, but fetched `fetchedAgo` before `now`.
+    private func sampleSnapshot(now: Date, shift: TimeInterval) -> PATHSnapshot {
+        PATHSnapshot(
+            fetchedAt: now.addingTimeInterval(-fetchedAgo),
+            boards: PATHSnapshot.sampleTrains(now: now.addingTimeInterval(-shift)).boards
+        )
+    }
+
+    /// Shifts the sample board back so the train that becomes due in the unshifted timeline
+    /// is already due at `now`; unshifted when no such entry exists.
+    private func dueSnapshot(trip: Trip, now: Date) -> PATHSnapshot {
+        let unshifted = sampleSnapshot(now: now, shift: 0)
+        let entries = WidgetTimeline.make(trip: trip, snapshot: unshifted, fetchFailed: false, now: now).entries
+        guard let due = entries.first(where: { entry in
+            entry.trains.first.map { entry.countdown(for: $0) == .due } ?? false
+        }) else {
+            return unshifted
         }
-        return entries[0]
+        return sampleSnapshot(now: now, shift: due.date.timeIntervalSince(now))
     }
 }

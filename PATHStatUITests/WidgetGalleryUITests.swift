@@ -11,11 +11,14 @@ final class WidgetGalleryUITests: XCTestCase {
 
     @MainActor func testLive() {
         check("live", expecting: "Updated")
-        // The small widget's combined rows label reads "… arrives 8:42 PM, in 4 min".
+        // Row labels read "… arrives 8:42 PM, in 4 min".
         let app = XCUIApplication()
-        let small = app.descendants(matching: .any)["widget-systemSmall"].firstMatch
-        let rows = small.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "in ", ":")).firstMatch
-        XCTAssertTrue(rows.exists, "systemSmall rows label should include a clock time and a minutes countdown")
+        let predicate = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", ", in ", " min")
+        for family in ["systemSmall", "systemMedium"] {
+            let widget = app.descendants(matching: .any)["widget-\(family)"].firstMatch
+            let rows = widget.descendants(matching: .any).matching(predicate).firstMatch
+            XCTAssertTrue(rows.exists, "\(family) rows label should include a minutes countdown")
+        }
     }
     @MainActor func testDue() {
         check("due", expecting: "due")

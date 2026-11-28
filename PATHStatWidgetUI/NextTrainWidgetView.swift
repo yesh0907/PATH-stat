@@ -273,7 +273,8 @@ struct MediumWidgetView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .frame(width: 60, alignment: .trailing)
+                .minimumScaleFactor(0.7)
+                .layoutPriority(1)
             widgetClockText(train.arrival, periodFont: .caption2.weight(.semibold))
                 .font(.subheadline.weight(.bold))
                 .monospacedDigit()
@@ -301,6 +302,7 @@ struct RectangularWidgetView: View {
             if let next = state.next {
                 line2(next)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 if state.status == .stale || state.status == .offline {
                     statusLine
                 } else if let following = state.following {
@@ -383,7 +385,7 @@ struct CircularWidgetView: View {
     var rendersInApp = false
 
     var body: some View {
-        if let next = state.next, next.arrival > state.date {
+        if let next = state.next, state.nextSince < next.arrival {
             Group {
                 if rendersInApp {
                     ZStack {
@@ -391,7 +393,7 @@ struct CircularWidgetView: View {
                         label(next)
                     }
                 } else {
-                    ProgressView(timerInterval: state.date...next.arrival, countsDown: true) {
+                    ProgressView(timerInterval: state.nextSince...next.arrival, countsDown: true) {
                         EmptyView()
                     } currentValueLabel: {
                         label(next)
