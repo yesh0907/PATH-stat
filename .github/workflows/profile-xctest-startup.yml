@@ -1,4 +1,4 @@
-name: Benchmark simulator inventory
+name: Profile XCTest startup
 
 on:
   push:
@@ -9,13 +9,9 @@ permissions:
 
 jobs:
   compare:
-    name: Simulator inventory (${{ matrix.inventory }})
+    name: Sample the hosted Xcode process
     runs-on: xcode-27
     timeout-minutes: 18
-    strategy:
-      fail-fast: false
-      matrix:
-        inventory: [image, single-device]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -23,7 +19,6 @@ jobs:
       - name: Run simulator smoke test
         shell: bash
         env:
-          INVENTORY: ${{ matrix.inventory }}
           DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
           NSUnbufferedIO: 'YES'
         run: |
@@ -36,17 +31,8 @@ jobs:
               | .identifier as $runtime | $devices[$runtime][]?
               | select(.isAvailable and .name == "iPhone 18 Pro Max") | .udid)
               // error("No available iPhone 18 Pro Max on iOS 27.2")' <<< "$inventory")
-          printf 'Inventory setup started: %s\n' "$(date -u +%FT%TZ)"
-          if [[ "$INVENTORY" == single-device ]]; then
-            unused=$(jq -r --arg keep "$udid" '
-              .devices[][] | select(.udid != $keep and .state == "Shutdown") | .udid' <<< "$inventory")
-            if [[ -n "$unused" ]]; then
-              xargs -n 30 xcrun simctl delete <<< "$unused"
-            fi
-          fi
-          xcrun simctl list devices --json | jq '[.devices[][]] | length'
           destination="platform=iOS Simulator,id=$udid"
-          output="$RUNNER_TEMP/inventory"
+          output="$RUNNER_TEMP/startup-profile"
           mkdir -p "$output"
           printf 'Build start: %s\n' "$(date -u +%FT%TZ)"
           xcodebuild build-for-testing -quiet -project PATHStat.xcodeproj -scheme PATHStat \
@@ -55,13 +41,39 @@ jobs:
             CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO
           printf 'Boot start: %s\n' "$(date -u +%FT%TZ)"
           xcrun simctl bootstatus "$udid" -b
-          printf 'Test start: %s\n' "$(date -u +%FT%TZ)"
           shopt -s nullglob
           test_runs=("$output/DerivedData/Build/Products/"*.xctestrun)
           [[ ${#test_runs[@]} -eq 1 ]]
+          printf 'Test start: %s\n' "$(date -u +%FT%TZ)"
           xcodebuild test-without-building -xctestrun "${test_runs[0]}" \
             -destination "$destination" -destination-timeout 120 -parallel-testing-enabled NO \
             -retry-tests-on-failure -test-iterations 2 -enableCodeCoverage NO \
             -only-testing:PATHStatUITests/PATHStatUITests/testOfflineWithDataShowsBanner \
-            -resultBundlePath "$output/Tests.xcresult" CODE_SIGNING_ALLOWED=NO
-          printf 'Test finished: %s\n' "$(date -u +%FT%TZ)"
+            -resultBundlePath "$output/Tests.xcresult" CODE_SIGNING_ALLOWED=NO &
+          test_pid=$!
+          start=$SECONDS
+          for offset in 15 40 75 120 180 240; do
+            while (( SECONDS - start < offset )) && kill -0 "$test_pid" 2>/dev/null; do
+              sleep 2
+            done
+            if ! kill -0 "$test_pid" 2>/dev/null; then
+              break
+            fi
+            printf 'Sample at %ss: %s\n' "$offset" "$(date -u +%FT%TZ)"
+            ps -p "$test_pid" -o pid,ppid,state,etime,time,pcpu,comm || true
+            if /usr/bin/sample "$test_pid" 2 10 -mayDie -file "$output/sample-$offset.txt"; then
+              sed -n '/Call graph:/,+65p' "$output/sample-$offset.txt"
+            fi
+          done
+          status=0
+          wait "$test_pid" || status=$?
+          printf 'Test finished: %s (exit %s)\n' "$(date -u +%FT%TZ)" "$status"
+          exit "$status"
+
+      - name: Upload process samples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: xctest-startup-samples
+          path: ${{ runner.temp }}/startup-profile/sample-*.txt
+          retention-days: 3
