@@ -11,7 +11,7 @@ enum Scenario: String, CaseIterable, Sendable {
     case loading
     case trains
     /// Like `trains`, but one run per line: Grove St → WTC has exactly one train,
-    /// so the following-train and later-trains placeholders show.
+    /// so the following-train placeholder shows.
     case singleTrain
     case noTrains
     case scheduleFallback

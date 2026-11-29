@@ -1,17 +1,6 @@
 import PATHKit
 import SwiftUI
 
-extension TrainArrival {
-    /// A plausible train for placeholders and the fixed-height board skeleton.
-    static func dummy(now: Date) -> TrainArrival {
-        TrainArrival(
-            station: .groveStreet, direction: .toNY, target: .journalSquare, headsign: "Journal Square via Hoboken",
-            line: .journalSquare33rdViaHoboken, lineColors: ["4D92FB", "FF9900"], arrival: now.addingTimeInterval(300),
-            arrivalTimeMessage: "", lastUpdated: now
-        )
-    }
-}
-
 enum TrainCardProminence {
     case next
     case following
@@ -20,30 +9,9 @@ enum TrainCardProminence {
     var identifier: String { self == .next ? "next-train" : "following-train" }
 }
 
-/// Lays `content` over a hidden `reference`. At standard text sizes it takes exactly the
-/// reference's size, so a train whose text lays out a point taller or shorter (e.g. a
-/// scaled-down headsign) can't change the card height. At accessibility sizes the content
-/// may grow (headsigns wrap to up to 3 lines).
-struct ReferenceSized<Reference: View, Content: View>: View {
-    @ViewBuilder let reference: Reference
-    @ViewBuilder let content: Content
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            ZStack(alignment: .topLeading) {
-                reference.hidden()
-                content
-            }
-        } else {
-            reference.hidden().overlay(alignment: .leading) { content }
-        }
-    }
-}
-
-/// The train information rows of a card: color bars, headsign, line, countdown.
-/// No padding, background or accessibility container — the caller supplies those.
+/// The train information rows of a card: color bars, eyebrow (plus any via qualifier), headsign,
+/// line, and countdown. Uses fixed single-line truncation at standard text sizes so card height
+/// never changes across trains or directions; wraps cleanly at accessibility Dynamic Type sizes.
 struct TrainInfo: View {
     let train: TrainArrival
     let now: Date
@@ -53,6 +21,7 @@ struct TrainInfo: View {
 
     var body: some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
+        let detail = train.lineDetail
         let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
@@ -60,15 +29,12 @@ struct TrainInfo: View {
             LineColorBars(colors: train.lineColors)
             layout {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(prominence.title)
-                        .font(.caption.weight(.semibold))
-                        .textCase(.uppercase)
-                        .foregroundStyle(.secondary)
+                    eyebrow(secondary: detail.secondary, stacked: stacked)
                     Text(train.displayHeadsign)
                         .font(prominence == .next ? .title2.bold() : .headline)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                        .minimumScaleFactor(0.8)
-                    lineText
+                        .lineLimit(stacked ? 3 : 1)
+                        .truncationMode(.tail)
+                    lineText(primary: detail.primary, stacked: stacked)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -80,41 +46,51 @@ struct TrainInfo: View {
                     Text("at \(Format.clock(train.arrival))")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
+                .fixedSize(horizontal: !stacked, vertical: false)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The route detail, with "Delayed" appended in orange so a delayed train adds no row.
-    /// A routing qualifier such as "via Hoboken" gets its own line instead of squeezing the headsign.
     @ViewBuilder
-    private var lineText: some View {
-        let detail = train.lineDetail
-        VStack(alignment: .leading, spacing: 0) {
-            if train.isDelayed {
-                // The line name truncates first; the delay state stays fully readable.
-                HStack(spacing: 4) {
-                    Text(detail.primary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                        .truncationMode(.tail)
-                    Text("·")
-                        .layoutPriority(1)
-                    Text("Delayed")
-                        .foregroundStyle(.orange)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
-                }
+    private func eyebrow(secondary: String?, stacked: Bool) -> some View {
+        Group {
+            if let secondary {
+                Text("\(prominence.title) · \(secondary)")
             } else {
-                Text(detail.primary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                Text(prominence.title)
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .textCase(.uppercase)
+        .foregroundStyle(.secondary)
+        .lineLimit(stacked ? 2 : 1)
+        .truncationMode(.tail)
+    }
+
+    /// The route name, with "Delayed" appended in orange so a delayed train adds no extra line.
+    @ViewBuilder
+    private func lineText(primary: String, stacked: Bool) -> some View {
+        if train.isDelayed {
+            // The line name truncates first; the delay state stays fully readable.
+            HStack(spacing: 4) {
+                Text(primary)
+                    .lineLimit(stacked ? 3 : 1)
                     .truncationMode(.tail)
+                Text("·")
+                    .layoutPriority(1)
+                Text("Delayed")
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
             }
-            if let secondary = detail.secondary {
-                Text(secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-            }
+        } else {
+            Text(primary)
+                .lineLimit(stacked ? 3 : 1)
+                .truncationMode(.tail)
         }
     }
 
@@ -126,7 +102,7 @@ struct TrainInfo: View {
     }
 }
 
-/// The following (smaller) train card, and the placeholder/skeleton card layout.
+/// The following (smaller) train card.
 struct TrainCard: View {
     typealias Prominence = TrainCardProminence
 
@@ -135,18 +111,112 @@ struct TrainCard: View {
     let prominence: Prominence
 
     var body: some View {
-        // A scaled-down headsign would otherwise make the card shorter than the skeleton's.
-        ReferenceSized {
-            TrainInfo(train: .dummy(now: now), now: now, prominence: prominence)
-        } content: {
-            TrainInfo(train: train, now: now, prominence: prominence)
+        TrainInfo(train: train, now: now, prominence: prominence)
+            .padding(prominence == .next ? 16 : 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(train.spokenDescription(prefix: prominence.title, at: now))
+            .accessibilityIdentifier(prominence.identifier)
+    }
+}
+
+/// Shown in the following-train slot when PATH reports only one upcoming train. Uses the same
+/// three-line typography stack and padding as `TrainCard(prominence: .following)` so switching
+/// between 1 and 2+ trains keeps Favorites stationary without any hidden reservation.
+struct FollowingPlaceholderCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        HStack(spacing: 12) {
+            LineColorBars(colors: [])
+                .opacity(0.35)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(TrainCardProminence.following.title)
+                    .font(.caption.weight(.semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text("No following train listed")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(stacked ? 3 : 1)
+                    .truncationMode(.tail)
+                Text("Only one train in PATH's feed right now")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(stacked ? 3 : 1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 0)
         }
-        .padding(prominence == .next ? 16 : 12)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(train.spokenDescription(prefix: prominence.title, at: now))
-        .accessibilityIdentifier(prominence.identifier)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("following-train-placeholder")
+    }
+}
+
+/// Native redacted placeholder row for the initial loading state, matching `TrainInfo`'s exact
+/// typography stack so loading → trains transitions in place without moving Favorites.
+struct LoadingTrainRow: View {
+    let prominence: TrainCardProminence
+    let showSpinner: Bool
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        HStack(spacing: 12) {
+            LineColorBars(colors: [])
+                .opacity(0.35)
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(prominence.title)
+                        .font(.caption.weight(.semibold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text("33rd Street")
+                        .font(prominence == .next ? .title2.bold() : .headline)
+                        .lineLimit(1)
+                        .redacted(reason: .placeholder)
+                    Text("Journal Square–33rd St")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .redacted(reason: .placeholder)
+                }
+                if !stacked { Spacer(minLength: 8) }
+                VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
+                    Text("5m")
+                        .font(prominence == .next
+                            ? .system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit()
+                            : .system(.title2, design: .rounded).weight(.semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .redacted(reason: .placeholder)
+                    Text("at 8:42 PM")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .redacted(reason: .placeholder)
+                }
+                .opacity(showSpinner ? 0 : 1)
+                .fixedSize(horizontal: !stacked, vertical: false)
+                .overlay(alignment: stacked ? .leading : .center) {
+                    if showSpinner {
+                        ProgressView()
+                    }
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -193,48 +263,6 @@ struct ScheduledTrainCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Scheduled train to \(destination.name), \(Format.spokenCountdown(remaining)), at \(Format.clock(departure)). No real-time status reported.")
         .accessibilityIdentifier("next-train-scheduled")
-    }
-}
-
-/// A compact row for trains after the following one (minutes only).
-struct LaterTrainRow: View {
-    let train: TrainArrival
-    let now: Date
-    let index: Int
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        HStack(spacing: 12) {
-            LineColorBars(colors: train.lineColors)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(train.headsign.isEmpty ? "PATH train" : train.headsign)
-                    .font(.body)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                    .minimumScaleFactor(0.8)
-                Text(train.lineName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            Text(Format.minutes(train, at: now))
-                .font(.body.monospacedDigit().weight(.semibold))
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(laterLabel)
-        .accessibilityIdentifier("later-train-\(index)")
-    }
-
-    private var laterLabel: String {
-        let minutes = train.minutesRemaining(at: now)
-        let when = minutes == 0 ? "arriving now" : "in \(minutes) minute\(minutes == 1 ? "" : "s")"
-        let destination = train.headsign.isEmpty ? "unknown destination" : train.headsign
-        var label = "Later train to \(destination), \(train.lineName) line, \(when)"
-        if train.isDelayed { label += ", delayed" }
-        return label
     }
 }
 

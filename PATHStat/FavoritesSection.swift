@@ -1,177 +1,232 @@
 import PATHKit
 import SwiftUI
 
-/// Saved trips; one tap selects, long-press (or the VoiceOver action) removes.
+/// Saved destination stations with optional nicknames; one tap sets the destination from the
+/// station being viewed. Long-press context menu or Edit mode renames or removes entries without
+/// introducing horizontal swipe actions that could conflict with board paging.
 struct FavoritesSection: View {
-    let favorites: [Trip]
-    let current: Trip
-    let select: (Trip) -> Void
-    let remove: (Trip) -> Void
+    let favorites: [FavoriteStation]
+    let origin: StationCode
+    let destination: StationCode
+    let isReachable: (FavoriteStation) -> Bool
+    var favoriteMessage: String?
+    let select: (FavoriteStation) -> Void
+    let rename: (StationCode, String) -> Void
+    let remove: (StationCode) -> Void
     var startLiveActivity: ((Trip) -> Void)?
-    var stationPresets: [StationPreset] = []
-    /// The destination a new preset would save.
-    var destination: StationCode = .thirtyThirdStreet
-    var isReachable: (StationPreset) -> Bool = { _ in true }
-    var presetMessage: String?
-    var selectPreset: (StationPreset) -> Void = { _ in }
-    var savePreset: (String) -> Void = { _ in }
-    var removePreset: (StationPreset) -> Void = { _ in }
 
-    @State private var showingSavePreset = false
-    @State private var newPresetName = ""
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var isEditing = false
+    @State private var renamingStation: FavoriteStation?
+    @State private var renameDraft = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Favorites")
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Favorites")
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if !favorites.isEmpty {
+                    Button(isEditing ? "Done" : "Edit") {
+                        withAnimation(.snappy) {
+                            isEditing.toggle()
+                        }
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .accessibilityIdentifier("favorites-edit-button")
+                }
+            }
             if favorites.isEmpty {
-                Text("Tap the star next to a trip to save it here.")
+                Text("Tap the star next to a destination or in the station list to save it here.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(favorites.enumerated()), id: \.element.id) { index, trip in
+                    ForEach(Array(favorites.enumerated()), id: \.element.id) { index, favorite in
                         if index > 0 { Divider().padding(.leading, 16) }
-                        row(trip)
+                        row(favorite)
                     }
                 }
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            presetsArea
+            if let favoriteMessage {
+                Text(favoriteMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("favorite-message")
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("favorites-section")
+        .onChange(of: favorites.isEmpty) { _, isEmpty in
+            if isEmpty { isEditing = false }
+        }
+        .alert("Rename favorite", isPresented: renameAlertPresented) {
+            TextField("Nickname (e.g. Work)", text: $renameDraft)
+                .accessibilityIdentifier("favorite-rename-field")
+            Button("Cancel", role: .cancel) {
+                renamingStation = nil
+            }
+            Button("Save") {
+                if let target = renamingStation {
+                    rename(target.station, renameDraft)
+                }
+                renamingStation = nil
+            }
+        } message: {
+            if let target = renamingStation {
+                Text("Set a nickname for \(StationCatalog.station(target.station).name), or leave blank to use the station name.")
+            }
+        }
     }
 
-    // MARK: Station presets
+    private var renameAlertPresented: Binding<Bool> {
+        Binding(
+            get: { renamingStation != nil },
+            set: { if !$0 { renamingStation = nil } }
+        )
+    }
 
-    /// Named destination stations, applied to the station being viewed.
-    private var presetsArea: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Station presets")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.top, 8)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) {
-                ForEach(stationPresets) { preset in
-                    presetRow(preset)
-                    Divider().padding(.leading, 16)
-                }
-                Button {
-                    newPresetName = ""
-                    showingSavePreset = true
+    private func beginRename(_ favorite: FavoriteStation) {
+        renameDraft = favorite.nickname ?? ""
+        renamingStation = favorite
+    }
+
+    @ViewBuilder
+    private func row(_ favorite: FavoriteStation) -> some View {
+        let station = StationCatalog.station(favorite.station)
+        let isHere = favorite.station == origin
+        let reachable = !isHere && isReachable(favorite)
+        let isSelected = reachable && favorite.station == destination
+        let subtitle = rowSubtitle(favorite: favorite, station: station, isHere: isHere, reachable: reachable)
+
+        HStack(spacing: 12) {
+            if isEditing {
+                Button(role: .destructive) {
+                    withAnimation(.snappy) {
+                        remove(favorite.station)
+                    }
                 } label: {
-                    Label("Save \(StationCatalog.station(destination).shortName) as preset…", systemImage: "plus.circle")
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "minus.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(favorite.displayName) from Favorites")
+                .accessibilityIdentifier("favorite-remove-\(favorite.station.rawValue)")
+            }
+
+            Button {
+                if isEditing {
+                    beginRename(favorite)
+                } else if !isHere {
+                    select(favorite)
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    if !isEditing {
+                        Image(systemName: isHere ? "location.fill" : "star.fill")
+                            .foregroundStyle(isHere ? Color.secondary : (reachable ? Color.yellow : Color.secondary))
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(favorite.displayName)
+                            .foregroundStyle(.primary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    if !isEditing, isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                .opacity((isEditing || reachable) ? 1 : 0.55)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!isEditing && isHere)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityLabel(favorite: favorite, station: station, isHere: isHere, reachable: reachable))
+            .accessibilityAddTraits(accessibilityTraits(isHere: isHere, isSelected: isSelected))
+            .accessibilityAction(named: "Rename Favorite") { beginRename(favorite) }
+            .accessibilityAction(named: "Remove from Favorites") { remove(favorite.station) }
+            .accessibilityIdentifier("favorite-\(favorite.station.rawValue)")
+
+            if isEditing {
+                Button {
+                    beginRename(favorite)
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.body)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(minWidth: 32, minHeight: 32)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                .accessibilityIdentifier("station-preset-add")
-            }
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            if let presetMessage {
-                Text(presetMessage)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("station-preset-message")
+                .accessibilityLabel("Rename \(favorite.displayName)")
+                .accessibilityIdentifier("favorite-rename-\(favorite.station.rawValue)")
             }
         }
-        .alert("Save station preset", isPresented: $showingSavePreset) {
-            TextField("Name, e.g. Work", text: $newPresetName)
-                .accessibilityIdentifier("station-preset-name-field")
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { savePreset(newPresetName) }
-        } message: {
-            Text("Saves \(StationCatalog.station(destination).name) so one tap uses it from the station you're viewing.")
-        }
-    }
-
-    private func presetRow(_ preset: StationPreset) -> some View {
-        let reachable = isReachable(preset)
-        let station = StationCatalog.station(preset.destination)
-        return Button { selectPreset(preset) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "mappin.circle.fill")
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(preset.name).foregroundStyle(.primary)
-                    Text(reachable ? station.shortName : "\(station.shortName) · No direct service from here")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-            }
-            .opacity(reachable ? 1 : 0.55)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .contextMenu {
-            Button(role: .destructive) { removePreset(preset) } label: {
-                Label("Remove Preset", systemImage: "trash")
+            Button {
+                beginRename(favorite)
+            } label: {
+                Label("Rename", systemImage: "pencil")
             }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(preset.name), \(station.name)" + (reachable ? "" : ", no direct service from here"))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Remove Preset") { removePreset(preset) }
-        .accessibilityIdentifier("station-preset-\(preset.id)")
-    }
-
-    private func row(_ trip: Trip) -> some View {
-        let isCurrent = trip.sameRoute(as: current)
-        return Button { select(trip) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "star.fill")
-                    .foregroundStyle(.yellow)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(trip.title).foregroundStyle(.primary)
-                    if trip.name != nil {
-                        Text(Trip(origin: trip.origin, destination: trip.destination).title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 8)
-                if isCurrent {
-                    Image(systemName: "checkmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            if let startLiveActivity {
-                Button { startLiveActivity(trip) } label: {
+            if reachable, let startLiveActivity {
+                Button {
+                    startLiveActivity(Trip.route(from: origin, to: favorite.station))
+                } label: {
                     Label("Start Live Activity", systemImage: "dot.radiowaves.left.and.right")
                 }
             }
-            Button(role: .destructive) { remove(trip) } label: {
-                Label("Remove from Favorites", systemImage: "star.slash")
+            Button(role: .destructive) {
+                remove(favorite.station)
+            } label: {
+                Label("Remove from Favorites", systemImage: "trash")
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityTitle(trip))
-        .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction(named: "Start Live Activity") { startLiveActivity?(trip) }
-        .accessibilityAction(named: "Remove from Favorites") { remove(trip) }
-        .accessibilityIdentifier("favorite-\(trip.id)")
     }
 
-    private func accessibilityTitle(_ trip: Trip) -> String {
-        let route = "\(StationCatalog.station(trip.origin).name) to \(StationCatalog.station(trip.destination).name)"
-        return trip.name.map { "\($0), \(route)" } ?? route
+    private func rowSubtitle(favorite: FavoriteStation, station: Station, isHere: Bool, reachable: Bool) -> String? {
+        if isHere {
+            return favorite.nickname != nil ? "\(station.shortName) · You're here" : "You're here"
+        }
+        if !reachable {
+            return favorite.nickname != nil
+                ? "\(station.shortName) · No direct service from here"
+                : "No direct service from here"
+        }
+        return favorite.nickname != nil ? station.shortName : nil
+    }
+
+    private func accessibilityLabel(favorite: FavoriteStation, station: Station, isHere: Bool, reachable: Bool) -> String {
+        var parts: [String] = []
+        if let nickname = favorite.nickname {
+            parts.append(nickname)
+        }
+        parts.append(station.name)
+        if isHere {
+            parts.append("you're here")
+        } else if !reachable {
+            parts.append("no direct service from here")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private func accessibilityTraits(isHere: Bool, isSelected: Bool) -> AccessibilityTraits {
+        if isEditing { return .isButton }
+        if isHere { return [] }
+        return isSelected ? [.isButton, .isSelected] : .isButton
     }
 }

@@ -35,9 +35,4 @@ enum Format {
         let total = max(0, Int(seconds))
         return total < 60 ? "\(total) s" : "\(total / 60) min"
     }
-
-    static func minutes(_ train: TrainArrival, at now: Date) -> String {
-        let minutes = train.minutesRemaining(at: now)
-        return minutes == 0 ? "Due" : "\(minutes) min"
-    }
 }

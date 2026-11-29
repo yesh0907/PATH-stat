@@ -2,7 +2,7 @@ import CoreLocation
 import PATHKit
 import SwiftUI
 
-/// The main screen: station, destination, and the next trains for the current trip.
+/// The main screen: station, direction control, horizontally paged train board, and station favourites.
 struct MainView: View {
     let model: BoardModel
     let location: LocationService
@@ -15,74 +15,114 @@ struct MainView: View {
     static let refreshInterval: Duration = .seconds(20)
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingStationPicker = false
     @State private var showingFeedbackSettings = false
+    /// Remembers a destination picked from More when swiping right to the last quick pick,
+    /// so the immediately following left swipe returns to it.
+    @State private var swipeReturnDestination: StationCode?
 
     private struct RefreshKey: Hashable {
         let active: Bool
         let tripID: String
     }
 
+    /// Ordered destinations shown in the horizontal pager: the two quick picks, plus a third page
+    /// whenever a More destination is active or remembered for swipe-back.
+    private var visibleDestinations: [StationCode] {
+        let quick = model.quickDestinations
+        if !quick.contains(model.trip.destination) {
+            return quick + [model.trip.destination]
+        }
+        if let extra = swipeReturnDestination, !quick.contains(extra),
+           !StationCatalog.lines(serving: model.trip.origin, to: extra).isEmpty {
+            return quick + [extra]
+        }
+        return quick
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if location.authorization == .denied {
-                    LocationDeniedBanner(stationName: origin.shortName) { showingStationPicker = true }
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        stationHeader
-                        Button { feedback.present(trigger: .button) } label: {
-                            Image(systemName: "exclamationmark.bubble")
-                                .font(.title3)
-                                .frame(width: 34, height: 34)
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityLabel("Send feedback")
-                        .accessibilityHint("Report a bug, design nit, frustration, or idea.")
-                        .accessibilityIdentifier("send-feedback-button")
+                VStack(alignment: .leading, spacing: 20) {
+                    if location.authorization == .denied {
+                        LocationDeniedBanner(stationName: origin.shortName) { showingStationPicker = true }
                     }
-                    if feedback.pendingCount > 0 {
-                        Button { showingFeedbackSettings = true } label: {
-                            Label(
-                                feedback.pendingCount == 1 ? "1 report waiting to send" : "\(feedback.pendingCount) reports waiting to send",
-                                systemImage: "tray.and.arrow.up"
-                            )
-                            .font(.footnote)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            stationHeader
+                            Button { feedback.present(trigger: .button) } label: {
+                                Image(systemName: "exclamationmark.bubble")
+                                    .font(.title3)
+                                    .frame(width: 34, height: 34)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("Send feedback")
+                            .accessibilityHint("Report a bug, design nit, frustration, or idea.")
+                            .accessibilityIdentifier("send-feedback-button")
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("feedback-pending")
+                        if feedback.pendingCount > 0 {
+                            Button { showingFeedbackSettings = true } label: {
+                                Label(
+                                    feedback.pendingCount == 1 ? "1 report waiting to send" : "\(feedback.pendingCount) reports waiting to send",
+                                    systemImage: "tray.and.arrow.up"
+                                )
+                                .font(.footnote)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("feedback-pending")
+                        }
                     }
+                    DirectionControl(
+                        quick: model.quickDestinations,
+                        favorites: model.favorites,
+                        options: model.destinationOptions,
+                        selected: model.trip.destination,
+                        pages: visibleDestinations,
+                        select: { selectDestination($0, viaSwipe: false) },
+                        swipeSelect: { selectDestination($0, viaSwipe: true) }
+                    )
                 }
-                DirectionControl(
-                    quick: model.quickDestinations,
-                    options: model.destinationOptions,
-                    selected: model.trip.destination,
-                    select: model.selectDestination
-                )
-                tripHeader
+                .padding(.horizontal)
+
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    BoardContent(model: model, now: context.date, liveActivities: liveActivities) {
-                        startLiveActivity(model.trip)
+                    VStack(alignment: .leading, spacing: 12) {
+                        tripHeader(now: context.date)
+                            .padding(.horizontal)
+                        if model.board(now: context.date) != nil, model.errorMessage != nil, let fetchedAt = model.lastFetchAt {
+                            OfflineBanner(age: context.date.timeIntervalSince(fetchedAt))
+                                .padding(.horizontal)
+                        }
+                        BoardPager(
+                            model: model,
+                            now: context.date,
+                            pages: visibleDestinations,
+                            liveActivities: liveActivities,
+                            selectDestination: { selectDestination($0, viaSwipe: true) },
+                            startLiveActivity: startLiveActivity
+                        )
+                        .id(model.trip.origin)
                     }
                 }
+
                 FavoritesSection(
                     favorites: model.favorites,
-                    current: model.trip,
-                    select: { model.select($0, manual: true) },
-                    remove: model.removeFavorite,
-                    startLiveActivity: startLiveActivity,
-                    stationPresets: model.stationPresets,
+                    origin: model.trip.origin,
                     destination: model.trip.destination,
                     isReachable: model.isReachable,
-                    presetMessage: model.presetMessage,
-                    selectPreset: model.selectStationPreset,
-                    savePreset: { _ = model.saveStationPreset(named: $0) },
-                    removePreset: model.removeStationPreset
+                    favoriteMessage: model.favoriteMessage,
+                    select: { favorite in
+                        swipeReturnDestination = nil
+                        model.selectFavorite(favorite)
+                    },
+                    rename: model.renameFavorite,
+                    remove: model.removeFavorite,
+                    startLiveActivity: startLiveActivity
                 )
+                .padding(.horizontal)
             }
-            .padding()
+            .padding(.vertical)
         }
         .environment(feedback)
         .background(Color(.systemGroupedBackground))
@@ -131,6 +171,9 @@ struct MainView: View {
                 liveActivities.didEnterBackground()
             }
         }
+        .onChange(of: model.trip.origin) { _, _ in
+            swipeReturnDestination = nil
+        }
         .onChange(of: model.lastFetchAt) { _, _ in
             // `lastFetchAt` only changes on a successful fetch.
             if let snapshot = model.snapshot { widgetSync?.didFetch(snapshot) }
@@ -144,12 +187,24 @@ struct MainView: View {
             model.locationDidChange(location.location, authorization: authorization)
         }
         .onOpenURL { url in
-            if let trip = Trip(url: url) { model.select(trip, manual: true) }
+            if let trip = Trip(url: url) {
+                swipeReturnDestination = nil
+                model.select(trip, manual: true)
+            }
         }
         .sheet(isPresented: $showingStationPicker) {
-            StationPickerView(current: model.trip.origin, location: location.location, select: model.selectStation)
-                .onAppear { feedback.currentScreen = "station picker" }
-                .onDisappear { feedback.currentScreen = "main" }
+            StationPickerView(
+                current: model.trip.origin,
+                location: location.location,
+                favorites: model.favorites,
+                select: { station in
+                    swipeReturnDestination = nil
+                    model.selectStation(station)
+                },
+                toggleFavorite: model.toggleFavorite
+            )
+            .onAppear { feedback.currentScreen = "station picker" }
+            .onDisappear { feedback.currentScreen = "main" }
         }
         .sheet(isPresented: $showingFeedbackSettings) {
             FeedbackSettingsView(center: feedback)
@@ -157,6 +212,23 @@ struct MainView: View {
     }
 
     private var origin: Station { StationCatalog.station(model.trip.origin) }
+
+    private func selectDestination(_ destination: StationCode, viaSwipe: Bool) {
+        let quick = model.quickDestinations
+        let previous = model.trip.destination
+        if viaSwipe {
+            if !quick.contains(previous), destination == quick.last {
+                swipeReturnDestination = previous
+            } else if destination == swipeReturnDestination {
+                swipeReturnDestination = nil
+            } else {
+                swipeReturnDestination = nil
+            }
+        } else {
+            swipeReturnDestination = nil
+        }
+        model.selectDestination(destination)
+    }
 
     private func startLiveActivity(_ trip: Trip) {
         Task { await liveActivities.start(trip: trip, snapshot: model.snapshot, fetchFailed: model.errorMessage != nil) }
@@ -215,19 +287,32 @@ struct MainView: View {
         .accessibilityIdentifier("station-header")
     }
 
-    private var tripHeader: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(model.trip.title)
-                .font(.headline)
-                .accessibilityIdentifier("trip-title")
+    private func tripHeader(now: Date) -> some View {
+        let destinationShort = StationCatalog.station(model.trip.destination).shortName
+        let isFavorite = model.isCurrentDestinationFavorite
+        return HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.trip.title)
+                    .font(.headline)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .accessibilityIdentifier("trip-title")
+                FreshnessCaption(
+                    board: model.board(now: now),
+                    now: now,
+                    showingSchedule: model.nextScheduledDeparture(now: now) != nil,
+                    isOffline: model.errorMessage != nil && model.snapshot == nil
+                )
+            }
             Spacer(minLength: 8)
-            Button(action: model.toggleFavorite) {
-                Image(systemName: model.isCurrentTripFavorite ? "star.fill" : "star")
+            Button(action: model.toggleCurrentDestinationFavorite) {
+                Image(systemName: isFavorite ? "star.fill" : "star")
                     .font(.title3)
-                    .foregroundStyle(model.isCurrentTripFavorite ? Color.yellow : Color.secondary)
+                    .foregroundStyle(isFavorite ? Color.yellow : Color.secondary)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(model.isCurrentTripFavorite ? "Remove from Favorites" : "Add to Favorites")
+            .accessibilityLabel(isFavorite
+                ? "Remove \(destinationShort) from Favorites"
+                : "Add \(destinationShort) to Favorites")
             .accessibilityIdentifier("favorite-toggle")
         }
     }
@@ -240,12 +325,14 @@ struct MainView: View {
 /// width, font weight and padding whether selected or not.
 private struct DirectionControl: View {
     let quick: [StationCode]
+    let favorites: [FavoriteStation]
     let options: (termini: [DestinationOption], otherStops: [DestinationOption])
     let selected: StationCode
+    let pages: [StationCode]
     let select: (StationCode) -> Void
+    let swipeSelect: (StationCode) -> Void
 
     @Namespace private var namespace
-    @State private var swipeReturnDestination: StationCode?
 
     /// The menu segment shows the destination when it isn't one of the quick picks.
     private var moreIsSelected: Bool { !quick.contains(selected) }
@@ -268,7 +355,7 @@ private struct DirectionControl: View {
                 let dx = value.translation.width
                 guard abs(dx) > abs(value.translation.height) * 1.5 else { return }
                 if let target = swipeTarget(swipedLeft: dx < 0) {
-                    select(target)
+                    swipeSelect(target)
                 }
             }
         )
@@ -276,41 +363,28 @@ private struct DirectionControl: View {
         .accessibilityIdentifier("direction-control")
     }
 
-    /// Swiping left moves to the next (right-hand) quick pick, right to the previous one.
-    /// A destination chosen in More is the rightmost segment: swiping right leaves it for the
-    /// last quick pick, and the immediately following left swipe returns to it.
     private func swipeTarget(swipedLeft: Bool) -> StationCode? {
-        if moreIsSelected {
-            guard !swipedLeft, let last = quick.last else { return nil }
-            swipeReturnDestination = selected
-            return last
-        }
-        if swipedLeft, selected == quick.last, let target = swipeReturnDestination {
-            swipeReturnDestination = nil
-            return target
-        }
-        swipeReturnDestination = nil
-        return Self.quickSwipeTarget(quick: quick, selected: selected, swipedLeft: swipedLeft)
+        guard let index = pages.firstIndex(of: selected) else { return nil }
+        let next = swipedLeft ? index + 1 : index - 1
+        return pages.indices.contains(next) ? pages[next] : nil
     }
 
-    static func quickSwipeTarget(quick: [StationCode], selected: StationCode, swipedLeft: Bool) -> StationCode? {
-        guard let index = quick.firstIndex(of: selected) else {
-            return swipedLeft ? nil : quick.last
-        }
-        let next = swipedLeft ? index + 1 : index - 1
-        return quick.indices.contains(next) ? quick[next] : nil
+    private func favorite(for code: StationCode) -> FavoriteStation? {
+        favorites.first { $0.station == code }
     }
 
     @ViewBuilder
     private func quickSegment(_ code: StationCode) -> some View {
         let isSelected = selected == code
+        let fav = favorite(for: code)
         Button {
-            swipeReturnDestination = nil
             select(code)
         } label: {
             Group {
                 if code == TripPlanner.homeStation {
-                    Label("Home", systemImage: "house.fill")
+                    Label(fav?.nickname ?? "Home", systemImage: "house.fill")
+                } else if let nickname = fav?.nickname {
+                    Text(nickname)
                 } else {
                     Text(StationCatalog.station(code).shortName)
                 }
@@ -333,15 +407,25 @@ private struct DirectionControl: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
-        .accessibilityLabel(code == TripPlanner.homeStation
-            ? "Destination \(StationCatalog.station(code).shortName), home"
-            : "Destination \(StationCatalog.station(code).shortName)")
+        .accessibilityLabel(quickAccessibilityLabel(for: code, favorite: fav))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("destination-\(code.rawValue)")
     }
 
+    private func quickAccessibilityLabel(for code: StationCode, favorite: FavoriteStation?) -> String {
+        let short = StationCatalog.station(code).shortName
+        if code == TripPlanner.homeStation {
+            return "Destination \(short), home"
+        }
+        if let nickname = favorite?.nickname {
+            return "Destination \(short), \(nickname)"
+        }
+        return "Destination \(short)"
+    }
+
     private var moreSegment: some View {
-        Menu {
+        let selectedDisplay = favorite(for: selected)?.displayName ?? StationCatalog.station(selected).shortName
+        return Menu {
             ForEach(options.termini) { option in
                 menuButton(option)
             }
@@ -353,7 +437,7 @@ private struct DirectionControl: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(moreIsSelected ? StationCatalog.station(selected).shortName : "More")
+                Text(moreIsSelected ? selectedDisplay : "More")
                 Image(systemName: "chevron.down")
                     .font(.caption.weight(.semibold))
             }
@@ -382,7 +466,6 @@ private struct DirectionControl: View {
 
     private func menuButton(_ option: DestinationOption) -> some View {
         Button {
-            swipeReturnDestination = nil
             select(option.destination)
         } label: {
             if option.destination == selected {
@@ -395,78 +478,135 @@ private struct DirectionControl: View {
     }
 }
 
-// MARK: - Board
+// MARK: - Horizontally paged board
 
-/// Loading / offline / no trains / trains, plus the offline banner and freshness footer.
-/// A hidden skeleton of the full trains layout sits behind the state area so loading,
-/// no-trains and offline reserve the same height and the Favorites section never moves.
-private struct BoardContent: View {
+/// Native paged horizontal scroll view for the train cards: swiping left or right anywhere on
+/// the board slides between direction segments while native directional lock keeps vertical
+/// scrolling and button taps working cleanly.
+private struct BoardPager: View {
     let model: BoardModel
     let now: Date
+    let pages: [StationCode]
+    let liveActivities: LiveActivityController
+    let selectDestination: (StationCode) -> Void
+    let startLiveActivity: (Trip) -> Void
+
+    @State private var scrolledDestination: StationCode?
+
+    init(
+        model: BoardModel,
+        now: Date,
+        pages: [StationCode],
+        liveActivities: LiveActivityController,
+        selectDestination: @escaping (StationCode) -> Void,
+        startLiveActivity: @escaping (Trip) -> Void
+    ) {
+        self.model = model
+        self.now = now
+        self.pages = pages
+        self.liveActivities = liveActivities
+        self.selectDestination = selectDestination
+        self.startLiveActivity = startLiveActivity
+        _scrolledDestination = State(initialValue: model.trip.destination)
+    }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(pages, id: \.self) { destination in
+                    let isCurrent = destination == model.trip.destination
+                    let pageTrip = Trip.route(from: model.trip.origin, to: destination)
+                    BoardPageContent(
+                        model: model,
+                        destination: destination,
+                        trip: pageTrip,
+                        now: now,
+                        isCurrent: isCurrent,
+                        liveActivities: liveActivities,
+                        startLiveActivity: { startLiveActivity(pageTrip) }
+                    )
+                    .padding(.horizontal)
+                    .containerRelativeFrame(.horizontal)
+                    .id(destination)
+                    .accessibilityHidden(!isCurrent)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $scrolledDestination)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("train-board")
+        .onChange(of: model.trip.destination) { _, newDestination in
+            guard scrolledDestination != newDestination else { return }
+            withAnimation(.snappy) {
+                scrolledDestination = newDestination
+            }
+        }
+        .onChange(of: pages) { _, _ in
+            guard scrolledDestination != model.trip.destination else { return }
+            scrolledDestination = model.trip.destination
+        }
+        .onChange(of: scrolledDestination) { _, newValue in
+            guard let destination = newValue,
+                  destination != model.trip.destination,
+                  pages.contains(destination) else { return }
+            selectDestination(destination)
+        }
+    }
+}
+
+/// One destination page inside `BoardPager`: trains (next + following/placeholder), scheduled
+/// fallback, no-trains, offline, or native redacted loading cards.
+private struct BoardPageContent: View {
+    let model: BoardModel
+    let destination: StationCode
+    let trip: Trip
+    let now: Date
+    let isCurrent: Bool
     let liveActivities: LiveActivityController
     let startLiveActivity: () -> Void
 
     var body: some View {
-        let scheduled = model.nextScheduledDeparture(now: now)
-        VStack(alignment: .leading, spacing: 12) {
-            if let board = model.board(now: now) {
-                if model.errorMessage != nil, let fetchedAt = model.lastFetchAt {
-                    OfflineBanner(age: now.timeIntervalSince(fetchedAt))
-                }
-                ZStack(alignment: .top) {
-                    skeleton.hidden().accessibilityHidden(true)
-                    if board.trains.isEmpty {
-                        VStack(spacing: 12) {
-                            stripAloneCard
-                            if let scheduled {
-                                scheduledCard(scheduled)
-                            } else {
-                                NoTrainsState(destination: StationCatalog.station(model.trip.destination))
-                            }
-                        }
-                    } else {
-                        trainsLayout(
-                            next: board.trains[0],
-                            following: board.trains.count > 1 ? board.trains[1] : nil,
-                            later: Array(board.trains.dropFirst(2).prefix(2)),
-                            skeleton: false
-                        )
-                    }
-                }
-                FreshnessFooter(board: board, now: now, showingSchedule: scheduled != nil)
-            } else if let error = model.errorMessage {
-                ZStack(alignment: .top) {
-                    skeleton.hidden().accessibilityHidden(true)
+        let scheduled = model.nextScheduledDeparture(toward: destination, now: now)
+        Group {
+            if let board = model.board(toward: destination, now: now) {
+                if board.trains.isEmpty {
                     VStack(spacing: 12) {
                         stripAloneCard
-                        if let scheduled { scheduledCard(scheduled) }
-                        OfflineState(message: error, isRetrying: model.isLoading) {
-                            Task { await model.refresh() }
+                        if let scheduled {
+                            scheduledCard(scheduled)
+                        } else {
+                            NoTrainsState(
+                                destination: StationCatalog.station(destination),
+                                recordsNotice: isCurrent
+                            )
                         }
+                    }
+                } else {
+                    trainsLayout(
+                        next: board.trains[0],
+                        following: board.trains.count > 1 ? board.trains[1] : nil
+                    )
+                }
+            } else if let error = model.errorMessage {
+                VStack(spacing: 12) {
+                    stripAloneCard
+                    if let scheduled { scheduledCard(scheduled) }
+                    OfflineState(message: error, isRetrying: model.isLoading, recordsNotice: isCurrent) {
+                        Task { await model.refresh() }
                     }
                 }
             } else {
-                ZStack(alignment: .top) {
-                    skeleton.hidden().accessibilityHidden(true)
-                    VStack(spacing: 12) {
-                        stripAloneCard
-                        ProgressView("Loading trains…")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 40)
-                            .accessibilityIdentifier("state-loading")
-                    }
-                }
+                loadingLayout
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: model.snapshot != nil)
     }
 
     private func scheduledCard(_ departure: Date) -> some View {
-        ScheduledTrainCard(destination: StationCatalog.station(model.trip.destination), departure: departure, now: now)
-    }
-
-    /// The full trains layout with dummy trains: reserves the trains-state height.
-    private var skeleton: some View {
-        trainsLayout(next: .dummy(now: now), following: .dummy(now: now), later: [.dummy(now: now), .dummy(now: now)], skeleton: true)
+        ScheduledTrainCard(destination: StationCatalog.station(destination), departure: departure, now: now)
     }
 
     /// Without a next card the strip is normally hidden; while an activity is active (or
@@ -474,7 +614,7 @@ private struct BoardContent: View {
     @ViewBuilder
     private var stripAloneCard: some View {
         if liveActivities.activeTrip != nil || liveActivities.errorMessage != nil {
-            LiveActivityStrip(controller: liveActivities, trip: model.trip, start: startLiveActivity)
+            LiveActivityStrip(controller: liveActivities, trip: trip, start: startLiveActivity, recordsErrors: isCurrent)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -482,23 +622,18 @@ private struct BoardContent: View {
         }
     }
 
-    /// Next card (with the Live Activity strip), following card or placeholder, Later box.
-    /// The skeleton renders the same layout with dummy trains and no accessibility content.
-    @ViewBuilder
-    private func trainsLayout(next: TrainArrival, following: TrainArrival?, later: [TrainArrival], skeleton: Bool) -> some View {
+    /// Next card (with the Live Activity strip) and following card (or compact same-height placeholder).
+    private func trainsLayout(next: TrainArrival, following: TrainArrival?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 0) {
-                ReferenceSized {
-                    TrainInfo(train: .dummy(now: now), now: now, prominence: .next)
-                } content: {
-                    TrainInfo(train: next, now: now, prominence: .next)
-                }
-                .padding(16)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(next.spokenDescription(prefix: "Next train", at: now))
-                .accessibilityIdentifier(skeleton ? "skeleton-next-train" : "next-train")
+                TrainInfo(train: next, now: now, prominence: .next)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(next.spokenDescription(prefix: "Next train", at: now))
+                    .accessibilityIdentifier("next-train")
                 Divider()
-                LiveActivityStrip(controller: liveActivities, trip: model.trip, start: startLiveActivity, recordsErrors: !skeleton)
+                LiveActivityStrip(controller: liveActivities, trip: trip, start: startLiveActivity, recordsErrors: isCurrent)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 4)
             }
@@ -508,59 +643,44 @@ private struct BoardContent: View {
             if let following {
                 TrainCard(train: following, now: now, prominence: .following)
             } else {
-                ZStack {
-                    TrainCard(train: .dummy(now: now), now: now, prominence: .following)
-                        .hidden()
-                    Text("Only one train in PATH's feed right now")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 12)
-                        .accessibilityIdentifier(skeleton ? "skeleton-following-placeholder" : "following-train-placeholder")
-                }
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                FollowingPlaceholderCard()
             }
-
-            laterBox(later, skeleton: skeleton)
         }
     }
 
-    /// Always exactly two row slots; missing rows are invisible same-size placeholders so the
-    /// box — and everything below it — never moves. With no later trains the whole box is
-    /// invisible (and hidden from accessibility) but keeps its height.
-    private func laterBox(_ later: [TrainArrival], skeleton: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Later")
-                .font(.caption.weight(.semibold))
-                .textCase(.uppercase)
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 4)
-            ForEach(0..<2, id: \.self) { index in
-                if index > 0 { Divider().opacity(index < later.count ? 1 : 0) }
-                if index < later.count {
-                    ReferenceSized {
-                        LaterTrainRow(train: .dummy(now: now), now: now, index: index + 20)
-                    } content: {
-                        LaterTrainRow(train: later[index], now: now, index: index)
-                    }
-                } else {
-                    LaterTrainRow(train: .dummy(now: now), now: now, index: index + 10)
-                        .hidden()
-                }
+    /// Native redacted two-card placeholder matching `trainsLayout` height so loading → trains
+    /// fills in place without moving Favorites.
+    private var loadingLayout: some View {
+        let hasLiveStrip = liveActivities.activeTrip != nil || liveActivities.errorMessage != nil
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(spacing: 0) {
+                LoadingTrainRow(prominence: .next, showSpinner: true)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Divider()
+                LiveActivityStrip(controller: liveActivities, trip: trip, start: startLiveActivity, recordsErrors: false)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                    .redacted(reason: hasLiveStrip ? [] : .placeholder)
+                    .disabled(!hasLiveStrip)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+            LoadingTrainRow(prominence: .following, showSpinner: false)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .opacity(later.isEmpty ? 0 : 1)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(skeleton ? "skeleton-later-trains" : "later-trains")
-        .accessibilityHidden(later.isEmpty)
+        .accessibilityElement(children: hasLiveStrip ? .contain : .ignore)
+        .accessibilityLabel("Loading trains")
+        .accessibilityIdentifier("state-loading")
     }
 }
 
 private struct NoTrainsState: View {
     let destination: Station
+    var recordsNotice = true
 
     @Environment(FeedbackCenter.self) private var feedback: FeedbackCenter?
 
@@ -582,13 +702,16 @@ private struct NoTrainsState: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("state-no-trains")
-        .onAppear { feedback?.record("No trains to \(destination.shortName)") }
+        .onAppear {
+            if recordsNotice { feedback?.record("No trains to \(destination.shortName)") }
+        }
     }
 }
 
 private struct OfflineState: View {
     let message: String
     let isRetrying: Bool
+    var recordsNotice = true
     let retry: () -> Void
 
     @Environment(FeedbackCenter.self) private var feedback: FeedbackCenter?
@@ -621,7 +744,9 @@ private struct OfflineState: View {
         .frame(maxWidth: .infinity)
         .padding(24)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .onAppear { feedback?.record("Can't reach PATH: \(message)") }
+        .onAppear {
+            if recordsNotice { feedback?.record("Can't reach PATH: \(message)") }
+        }
     }
 }
 
@@ -644,34 +769,60 @@ private struct OfflineBanner: View {
     }
 }
 
-private struct FreshnessFooter: View {
-    let board: DepartureBoard
+/// Single-line feed freshness caption directly under the trip title. Keeps the same height across
+/// loading, fresh, stale, and offline states so the board and Favorites stay stationary while
+/// freshness remains visible at a glance without scrolling.
+private struct FreshnessCaption: View {
+    let board: DepartureBoard?
     let now: Date
     let showingSchedule: Bool
+    let isOffline: Bool
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(FeedbackCenter.self) private var feedback: FeedbackCenter?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let age = board.age(at: now) {
-                if showingSchedule {
-                    Text("Real-time feed updated \(Format.age(age)) ago")
-                } else {
-                    Text("Updated \(Format.age(age)) ago")
-                }
-            } else {
-                Text("No update time from PATH")
+        let isStale = board.map {
+            if case .stale = $0.freshness(at: now) { return true }
+            return false
+        } ?? false
+
+        Text(displayText(isStale: isStale))
+            .font(.footnote)
+            .foregroundStyle(isStale ? Color.orange : Color.secondary)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+            .truncationMode(.tail)
+            .accessibilityLabel(spokenLabel(isStale: isStale))
+            .accessibilityIdentifier("freshness-footer")
+            .onChange(of: isStale, initial: true) { _, stale in
+                if stale { feedback?.record("PATH data may be out of date") }
             }
-            if case .stale = board.freshness(at: now) {
-                Label("PATH data may be out of date", systemImage: "clock.badge.exclamationmark")
-                    .foregroundStyle(.orange)
-                    .onAppear { feedback?.record("PATH data may be out of date") }
-            }
+    }
+
+    private func displayText(isStale: Bool) -> String {
+        guard let board else {
+            return isOffline ? "Offline" : "Updating…"
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("freshness-footer")
+        let base: String
+        if let age = board.age(at: now) {
+            base = showingSchedule ? "Real-time feed updated \(Format.age(age)) ago" : "Updated \(Format.age(age)) ago"
+        } else {
+            base = "No update time from PATH"
+        }
+        return isStale ? "\(base) · May be out of date" : base
+    }
+
+    private func spokenLabel(isStale: Bool) -> String {
+        guard let board else {
+            return isOffline ? "Offline" : "Updating"
+        }
+        let base: String
+        if let age = board.age(at: now) {
+            base = showingSchedule ? "Real-time feed updated \(Format.age(age)) ago" : "Updated \(Format.age(age)) ago"
+        } else {
+            base = "No update time from PATH"
+        }
+        return isStale ? "\(base), PATH data may be out of date" : base
     }
 }
 
