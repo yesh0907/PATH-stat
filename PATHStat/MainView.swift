@@ -238,6 +238,7 @@ private struct DirectionControl: View {
     let select: (StationCode) -> Void
 
     @Namespace private var namespace
+    @State private var swipeReturnDestination: StationCode?
 
     /// The menu segment shows the destination when it isn't one of the quick picks.
     private var moreIsSelected: Bool { !quick.contains(selected) }
@@ -252,14 +253,54 @@ private struct DirectionControl: View {
         .padding(4)
         .background(Color(.tertiarySystemFill), in: Capsule())
         .animation(.snappy, value: selected)
+        // Horizontal swipes switch between the visible destinations. The drag is high-priority:
+        // it wins only after crossing the minimum distance, while plain taps still reach the
+        // segment buttons and More menu.
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 12).onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                if let target = swipeTarget(swipedLeft: dx < 0) {
+                    select(target)
+                }
+            }
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("direction-control")
+    }
+
+    /// Swiping left moves to the next (right-hand) quick pick, right to the previous one.
+    /// A destination chosen in More is the rightmost segment: swiping right leaves it for the
+    /// last quick pick, and the immediately following left swipe returns to it.
+    private func swipeTarget(swipedLeft: Bool) -> StationCode? {
+        if moreIsSelected {
+            guard !swipedLeft, let last = quick.last else { return nil }
+            swipeReturnDestination = selected
+            return last
+        }
+        if swipedLeft, selected == quick.last, let target = swipeReturnDestination {
+            swipeReturnDestination = nil
+            return target
+        }
+        swipeReturnDestination = nil
+        return Self.quickSwipeTarget(quick: quick, selected: selected, swipedLeft: swipedLeft)
+    }
+
+    static func quickSwipeTarget(quick: [StationCode], selected: StationCode, swipedLeft: Bool) -> StationCode? {
+        guard let index = quick.firstIndex(of: selected) else {
+            return swipedLeft ? nil : quick.last
+        }
+        let next = swipedLeft ? index + 1 : index - 1
+        return quick.indices.contains(next) ? quick[next] : nil
     }
 
     @ViewBuilder
     private func quickSegment(_ code: StationCode) -> some View {
         let isSelected = selected == code
-        Button { select(code) } label: {
+        Button {
+            swipeReturnDestination = nil
+            select(code)
+        } label: {
             Group {
                 if code == TripPlanner.homeStation {
                     Label("Home", systemImage: "house.fill")
@@ -333,13 +374,17 @@ private struct DirectionControl: View {
     }
 
     private func menuButton(_ option: DestinationOption) -> some View {
-        Button { select(option.destination) } label: {
+        Button {
+            swipeReturnDestination = nil
+            select(option.destination)
+        } label: {
             if option.destination == selected {
                 Label(option.label, systemImage: "checkmark")
             } else {
                 Text(option.label)
             }
         }
+        .accessibilityIdentifier("menu-destination-\(option.destination.rawValue)")
     }
 }
 

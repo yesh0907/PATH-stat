@@ -77,7 +77,7 @@ struct TrainInfo: View {
                 VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
                     Text(Format.countdown(train.secondsRemaining(at: now)))
                         .font(countdownFont)
-                        .contentTransition(.numericText(countsDown: true))
+                        .lineLimit(1)
                     Text("at \(Format.clock(train.arrival))")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -88,9 +88,22 @@ struct TrainInfo: View {
     }
 
     /// The line name, with "Delayed" appended in orange so a delayed train adds no row.
-    private var lineText: Text {
+    @ViewBuilder
+    private var lineText: some View {
         if train.isDelayed {
-            Text("\(Text(train.lineName)) · \(Text("Delayed").foregroundStyle(.orange))")
+            // The line name truncates first; the delay state stays fully readable.
+            HStack(spacing: 4) {
+                Text(train.lineName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("·")
+                    .layoutPriority(1)
+                Text("Delayed")
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
+            }
         } else {
             Text(train.lineName)
         }
@@ -154,7 +167,7 @@ struct ScheduledTrainCard: View {
                 VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
                     Text(Format.countdown(remaining))
                         .font(.system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit())
-                        .contentTransition(.numericText(countsDown: true))
+                        .lineLimit(1)
                     Text("at \(Format.clock(departure))")
                         .font(.subheadline)
                 }
