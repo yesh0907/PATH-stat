@@ -252,8 +252,30 @@ private struct DirectionControl: View {
         .padding(4)
         .background(Color(.tertiarySystemFill), in: Capsule())
         .animation(.snappy, value: selected)
+        // Horizontal swipes switch between the quick picks; the minimum distance keeps taps
+        // and the More menu working.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                if let target = Self.swipeTarget(quick: quick, selected: selected, swipedLeft: dx < 0) {
+                    select(target)
+                }
+            }
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("direction-control")
+    }
+
+    /// Swiping left moves to the next (right-hand) quick pick, right to the previous one.
+    /// From a destination chosen in More (the rightmost segment), a right swipe goes to the
+    /// last quick pick.
+    static func swipeTarget(quick: [StationCode], selected: StationCode, swipedLeft: Bool) -> StationCode? {
+        guard let index = quick.firstIndex(of: selected) else {
+            return swipedLeft ? nil : quick.last
+        }
+        let next = swipedLeft ? index + 1 : index - 1
+        return quick.indices.contains(next) ? quick[next] : nil
     }
 
     @ViewBuilder

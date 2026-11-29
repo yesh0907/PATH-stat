@@ -7,11 +7,9 @@ enum Format {
     /// Closer than this, a distance ("0 ft") is noise and isn't shown.
     static let nearbyThreshold: CLLocationDistance = 50
 
-    /// "4:07", or "Due" when the train is at (or past) the platform.
+    /// "45s" / "8m" / "12h 41m", or "Due" when the train is at (or past) the platform.
     static func countdown(_ seconds: TimeInterval) -> String {
-        let total = Int(seconds.rounded(.down))
-        guard total > 0 else { return "Due" }
-        return String(format: "%d:%02d", total / 60, total % 60)
+        CountdownFormat.compact(seconds)
     }
 
     /// "4 minutes, 12 seconds" / "now", for VoiceOver.

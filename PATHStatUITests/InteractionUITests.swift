@@ -21,6 +21,31 @@ final class InteractionUITests: PATHStatUITestCase {
     }
 
     @MainActor
+    func testDirectionControlSwipesBetweenQuickPicks() {
+        // At Grove St the quick picks read 33rd St (left) then WTC (right).
+        let app = launch(scenario: "trains", location: "40.7190,-74.0430")
+        let control = element(app, "direction-control")
+        XCTAssertTrue(control.waitForExistence(timeout: timeout))
+        XCTAssertTrue(element(app, "destination-33S").isSelected)
+
+        control.swipeLeft()
+        wait(for: element(app, "destination-WTC"), "isSelected == true")
+        XCTAssertFalse(element(app, "destination-33S").isSelected)
+
+        // Already at the rightmost quick pick: another left swipe changes nothing.
+        control.swipeLeft()
+        XCTAssertTrue(element(app, "destination-WTC").isSelected)
+
+        control.swipeRight()
+        wait(for: element(app, "destination-33S"), "isSelected == true")
+
+        // Taps still work.
+        element(app, "destination-WTC").tap()
+        wait(for: element(app, "destination-WTC"), "isSelected == true")
+        XCTAssertTrue(element(app, "more-destinations").exists)
+    }
+
+    @MainActor
     func testFavoriteSwitchesTrip() {
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
         let header = element(app, "station-header")
