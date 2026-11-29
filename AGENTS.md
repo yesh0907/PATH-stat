@@ -15,19 +15,24 @@ mode (the default, raw value `nearest`) uses it when it can't get a fix, and the
 "Next PATH train" App Shortcut (`StartSmartTrainActivityIntent`) always uses it (an intent
 doesn't request a fix). Favorites are named destination stations (`FavoriteStation`, seeded
 with `Home = Grove St` and `Work = 23rd St`, migrated from legacy route favorites / station
-presets in `TripStore`): tapping one sets the destination from the station being viewed when
-one line serves it, shows "You're here" at that station, and otherwise reports that direct
-service is unavailable. The direction control's two quick picks come from
-`TripPlanner.quickDestinations` (at Grove: 33rd St + first reachable different-branch favorite
-or WTC; elsewhere Home + first reachable favorite like Work, else 33rd St / WTC / terminus).
-The train board sits in a native horizontally paged `ScrollView` (`BoardPager`) so swiping left
-or right anywhere on the train cards (or on the direction control) switches between direction
-segments while vertical scrolling stays native. The main board shows only the Next and Following
-train cards (no Later card and no invisible height reservations): fixed single-line truncation
-and an inline `· VIA HOBOKEN` eyebrow keep card heights identical across trains and directions,
-a compact same-height `FollowingPlaceholderCard` fills the single-train case, native redacted
-loading cards prevent jumps from loading → trains, and a single-line freshness caption under the
-trip title keeps Favorites directly below the following card (20 pt gap) with zero dead space.
+presets in `TripStore` while preserving the implicit `Work` default when the old preset key
+is absent). There is no Favorites section below the board; instead, favorites live in the
+three-segment direction control (`TripPlanner.quickDestinations`): directly reachable favorites
+fill the two equal-width quick-pick segments first in favorite order, with remaining slots
+filled by smart picks (at Grove St: `Work` + `33rd St`, still defaulting to `33rd St`; near
+23rd St: `Home` + `33rd St`). The `More` dropdown lists all destinations, shows unreachable
+favorites disabled with `"You're here"` or `"No direct train"`, and opens `EditFavoritesView`
+(`Edit Favorites…`) to add, rename, reorder, and remove favorites. The train board (`BoardPager`)
+renders only the active destination in layout flow (so the visible page always matches the
+selected trip and off-screen pages never reserve height) with a directionally-locked horizontal
+pan gesture that peeks adjacent pages while keeping vertical scrolling, pull-to-refresh, and
+card buttons native. The board shows only the Next and Following cards (no Later card and no
+invisible height reservations): full-width single-line eyebrows keep `· VIA HOBOKEN` visible
+even at XXXL and keep card heights identical across directions at standard and accessibility
+text sizes, a same-height `FollowingPlaceholderCard` fills the single-train case, native
+redacted loading cards prevent jumps on `loading → trains`, and an in-place single-line status
+caption under the trip title shows either freshness or the `offline-banner` refresh failure
+notice without moving the cards.
 
 ## Verified commands
 
@@ -62,15 +67,17 @@ xcodebuild test -project PATHStat.xcodeproj -scheme PATHStat \
 ### UI-test scenarios and screenshots
 
 The app has deterministic modes for UI tests, previews and screenshots (`PATHStat/Scenario.swift`):
-`-UITestScenario <loading|trains|singleTrain|noTrains|scheduleFallback|offline|locationDenied|offlineWithData>` and optional
+`-UITestScenario <loading|loadingThenTrains|trains|singleTrain|noTrains|scheduleFallback|offline|locationDenied|offlineWithData>` and optional
 `-UITestLocation <lat>,<lon>` (alone it implies `trains`) and `-UITestFeedback <sent|offline|noToken>`
 (see "Feedback pipeline"). Scenario mode uses a stub feed, a
 throwaway `TripStore` suite and fixed location state; it never creates `CLLocationManager`.
+`loadingThenTrains` starts in `loading` and resolves to `trains` when the scenario-only
+`debug-complete-load` button is tapped, enabling deterministic in-app `loading → trains` tests.
 `offlineWithData` starts from a 3-minute-old `initialSnapshot` and every fetch fails, so the
-`offline-banner` appears after the first refresh. `singleTrain` is `trains` with one run per
-line, so Grove St → WTC has exactly one train and the same-height `following-train-placeholder`
-card shows right above Favorites. `scheduleFallback` shows Grove St → WTC with an empty realtime
-board and a sample timetable; `noTrains` still has no timetable.
+in-place `offline-banner` caption appears after the first refresh. `singleTrain` is `trains`
+with one run per line, so Grove St → WTC has exactly one train and the same-height
+`following-train-placeholder` card shows. `scheduleFallback` shows Grove St → WTC with an empty
+realtime board and a sample timetable; `noTrains` still has no timetable.
 `-WidgetGallery <live|due|stale|offline|unavailable|noTrains>` instead shows every widget family
 (shared views from `PATHStatWidgetUI/`, fixed `WidgetTimeline` entries from PATHKit's sample
 snapshots) on one screen, identifier `widget-gallery` (tiles: `widget-systemSmall`, ...).
@@ -90,11 +97,12 @@ end. Background refresh (`BackgroundRefresh`) is live-only: any scenario/gallery
 disables it.
 UI tests find elements by accessibility identifier (`station-header`, `direction-control`
 (the three-segment direction control: quick picks `destination-<CODE>` plus the
-`more-destinations` menu), `train-board`, `favorite-<CODE>`, `favorites-edit-button`,
-`favorite-rename-<CODE>`, `favorite-remove-<CODE>`, `favorite-rename-field`,
-`favorite-message`, `station-<CODE>`, `station-favorite-<CODE>`,
+`more-destinations` menu containing `menu-favorite-<CODE>`, `menu-destination-<CODE>`, and
+`edit-favorites-button`), `edit-favorites-sheet` (`edit-favorite-<CODE>`,
+`edit-favorite-add-<CODE>`, `edit-favorite-rename-<CODE>`, `edit-favorite-remove-<CODE>`,
+`edit-favorite-rename-field`, `edit-favorites-done`), `train-board`, `station-<CODE>`,
 `next-train`, `next-train-scheduled`, `following-train`, `following-train-placeholder`,
-`offline-banner`, `state-loading`,
+`offline-banner`, `state-loading`, `loading-next-train`, `loading-following-train`,
 `live-activity-button` (start / "Switch to this trip"), `live-activity-status`,
 `live-activity-stop`, `live-activity-error`, `live-activity-disabled`, `live-activity-settings`, ...);
 keep identifiers stable when editing views.

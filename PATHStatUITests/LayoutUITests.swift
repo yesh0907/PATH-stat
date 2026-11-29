@@ -1,33 +1,46 @@
 import XCTest
 
 /// Layout stability & compact spacing: switching direction, moving from trains to singleTrain,
-/// and loading → trains must not shift the direction control, train cards, or Favorites, and
-/// there must be no dead space between the following-train card and Favorites.
+/// failed refreshes, noTrains, and in-app loading → trains must not shift the direction control
+/// or train cards, and no dead space / off-screen height may appear.
 final class LayoutUITests: PATHStatUITestCase {
-    private let maxGapToFavorites: CGFloat = 32
-
     @MainActor
     func testSwitchingDirectionDoesNotShiftLayout() throws {
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
         XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
         XCTAssertTrue(element(app, "destination-33S").isSelected)
+        XCTAssertFalse(element(app, "favorites-section").exists)
+        XCTAssertFalse(element(app, "later-trains").exists)
+
         let tracked = [
-            "direction-control", "destination-33S", "destination-WTC", "more-destinations",
-            "next-train", "following-train", "favorites-section", "favorite-GRV",
+            "direction-control", "destination-23S", "destination-33S", "more-destinations",
+            "next-train", "following-train",
         ]
 
         let on33rd = try frames(app, tracked)
-        assertCompactGap(following: try XCTUnwrap(on33rd["following-train"]), favorites: try XCTUnwrap(on33rd["favorites-section"]), label: "Grove → 33rd St")
-        XCTAssertFalse(element(app, "later-trains").exists)
+        assertOnScreen(app, try XCTUnwrap(on33rd["next-train"]), "next-train on 33rd St")
         attachScreenshot(app, "direction-33S")
 
-        element(app, "destination-WTC").tap()
-        wait(for: element(app, "destination-WTC"), "isSelected == true")
+        // Switch to Work (23rd St) quick pick.
+        element(app, "destination-23S").tap()
+        wait(for: element(app, "destination-23S"), "isSelected == true")
+        let onWork = try frames(app, tracked)
+        try assertFramesEqual(on33rd, onWork, tracked: tracked, label: "switching to Work")
+        assertOnScreen(app, try XCTUnwrap(onWork["next-train"]), "next-train on Work")
+
+        // Switch to WTC via More menu.
+        element(app, "more-destinations").tap()
+        let wtc = element(app, "menu-destination-WTC")
+        XCTAssertTrue(wtc.waitForExistence(timeout: timeout))
+        wtc.tap()
+        wait(for: element(app, "more-destinations"), "label CONTAINS 'selected WTC'")
         let onWTC = try frames(app, tracked)
-        try assertFramesEqual(on33rd, onWTC, tracked: tracked, label: "switching to WTC")
-        assertCompactGap(following: try XCTUnwrap(onWTC["following-train"]), favorites: try XCTUnwrap(onWTC["favorites-section"]), label: "Grove → WTC")
+        try assertFramesEqual(on33rd, onWTC, tracked: tracked, label: "switching to WTC via More")
+        assertOnScreen(app, try XCTUnwrap(onWTC["next-train"]), "next-train on WTC")
+        XCTAssertTrue(element(app, "next-train").label.contains("World Trade Center"))
         attachScreenshot(app, "direction-WTC")
 
+        // Switch back to 33rd St.
         element(app, "destination-33S").tap()
         wait(for: element(app, "destination-33S"), "isSelected == true")
         let backOn33rd = try frames(app, tracked)
@@ -49,10 +62,9 @@ final class LayoutUITests: PATHStatUITestCase {
 
         let tracked = [
             "direction-control", "destination-GRV", "destination-33S", "more-destinations",
-            "next-train", "following-train", "favorites-section", "favorite-GRV", "live-activity-status",
+            "next-train", "following-train", "live-activity-status",
         ]
         let onGrove = try frames(app, tracked)
-        assertCompactGap(following: try XCTUnwrap(onGrove["following-train"]), favorites: try XCTUnwrap(onGrove["favorites-section"]), label: "23rd → Grove St")
 
         element(app, "destination-33S").tap()
         wait(for: element(app, "destination-33S"), "isSelected == true")
@@ -80,13 +92,12 @@ final class LayoutUITests: PATHStatUITestCase {
 
     @MainActor
     func testSingleTrainMatchesTrainsLayoutAndHasNoDeadSpace() throws {
-        let sharedTracked = ["direction-control", "next-train", "favorites-section", "favorite-GRV"]
+        let sharedTracked = ["direction-control", "next-train"]
 
         let trainsApp = launch(scenario: "trains", location: "40.7190,-74.0430")
         XCTAssertTrue(element(trainsApp, "next-train").waitForExistence(timeout: timeout))
         let trainsFrames = try frames(trainsApp, sharedTracked + ["following-train"])
         let trainsFollowing = try XCTUnwrap(trainsFrames["following-train"])
-        assertCompactGap(following: trainsFollowing, favorites: try XCTUnwrap(trainsFrames["favorites-section"]), label: "trains scenario")
         trainsApp.terminate()
 
         let app = launch(scenario: "singleTrain", location: "40.7190,-74.0430")
@@ -95,10 +106,13 @@ final class LayoutUITests: PATHStatUITestCase {
         let on33rd = try frames(app, sharedTracked + ["following-train"])
         try assertFramesEqual(trainsFrames, on33rd, tracked: sharedTracked + ["following-train"], label: "trains vs singleTrain (33rd St)")
 
-        element(app, "destination-WTC").tap()
-        wait(for: element(app, "destination-WTC"), "isSelected == true")
+        // Pick WTC via More menu — Grove St → WTC is only Newark–WTC (1 train in singleTrain).
+        element(app, "more-destinations").tap()
+        let wtc = element(app, "menu-destination-WTC")
+        XCTAssertTrue(wtc.waitForExistence(timeout: timeout))
+        wtc.tap()
+        wait(for: element(app, "more-destinations"), "label CONTAINS 'selected WTC'")
 
-        // Grove St → WTC is only the Newark–WTC line: exactly one train in the feed.
         XCTAssertTrue(element(app, "next-train").exists)
         let placeholder = element(app, "following-train-placeholder")
         XCTAssertTrue(placeholder.waitForExistence(timeout: timeout))
@@ -111,37 +125,76 @@ final class LayoutUITests: PATHStatUITestCase {
         let onWTC = try frames(app, sharedTracked)
         try assertFramesEqual(trainsFrames, onWTC, tracked: sharedTracked, label: "trains vs singleTrain (WTC)")
         let placeholderFrame = placeholder.frame
+        assertOnScreen(app, placeholderFrame, "following-train-placeholder")
         XCTAssertEqual(placeholderFrame.minY, trainsFollowing.minY, accuracy: 0.5, "following placeholder y differs from following card")
         XCTAssertEqual(placeholderFrame.height, trainsFollowing.height, accuracy: 0.5, "following placeholder height differs from following card")
-        assertCompactGap(following: placeholderFrame, favorites: try XCTUnwrap(onWTC["favorites-section"]), label: "singleTrain WTC")
         attachScreenshot(app, "single-train")
     }
 
     @MainActor
     func testLoadingToTrainsDoesNotShiftLayout() throws {
-        let tracked = ["direction-control", "favorites-section", "favorite-GRV"]
+        // Single live app run: measure loading cards, trigger deterministic in-app load completion,
+        // and verify direction control plus both train card slots hold identical frames.
+        let app = launch(scenario: "loadingThenTrains", location: "40.7190,-74.0430")
+        XCTAssertTrue(element(app, "state-loading").waitForExistence(timeout: timeout))
+        let loadingControl = element(app, "direction-control").frame
+        let loadingNext = element(app, "loading-next-train").frame
+        let loadingFollowing = element(app, "loading-following-train").frame
+        XCTAssertFalse(loadingControl.isEmpty)
+        XCTAssertFalse(loadingNext.isEmpty)
+        XCTAssertFalse(loadingFollowing.isEmpty)
+        attachScreenshot(app, "loading-layout")
 
-        let loadingApp = launch(scenario: "loading", location: "40.7190,-74.0430")
-        XCTAssertTrue(element(loadingApp, "state-loading").waitForExistence(timeout: timeout))
-        let loadingFrames = try frames(loadingApp, tracked)
-        attachScreenshot(loadingApp, "loading-layout")
-        loadingApp.terminate()
+        let completeLoad = element(app, "debug-complete-load")
+        XCTAssertTrue(completeLoad.waitForExistence(timeout: timeout))
+        completeLoad.tap()
+
+        XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
+        XCTAssertTrue(element(app, "following-train").waitForExistence(timeout: timeout))
+        let loadedControl = element(app, "direction-control").frame
+        let loadedNext = element(app, "next-train").frame
+        let loadedFollowing = element(app, "following-train").frame
+
+        assertFrameEqual(loadingControl, loadedControl, label: "direction-control on loading → trains")
+        assertFrameEqual(loadingNext, loadedNext, label: "next-train slot on loading → trains")
+        assertFrameEqual(loadingFollowing, loadedFollowing, label: "following-train slot on loading → trains")
+        attachScreenshot(app, "loaded-after-transition")
+    }
+
+    @MainActor
+    func testOfflineWithDataAndNoTrainsDoNotShiftLayout() throws {
+        let tracked = ["direction-control", "next-train", "following-train"]
 
         let trainsApp = launch(scenario: "trains", location: "40.7190,-74.0430")
         XCTAssertTrue(element(trainsApp, "next-train").waitForExistence(timeout: timeout))
-        XCTAssertTrue(element(trainsApp, "following-train").exists)
         let trainsFrames = try frames(trainsApp, tracked)
-        try assertFramesEqual(loadingFrames, trainsFrames, tracked: tracked, label: "loading → trains")
-        assertCompactGap(following: element(trainsApp, "following-train").frame, favorites: try XCTUnwrap(trainsFrames["favorites-section"]), label: "loaded trains")
+        let trainsBoardMinY = element(trainsApp, "train-board").frame.minY
+        trainsApp.terminate()
+
+        // Failed refresh notice stays in-place under the trip title: cards do not move.
+        let offlineApp = launch(scenario: "offlineWithData", location: "40.7190,-74.0430")
+        XCTAssertTrue(element(offlineApp, "offline-banner").waitForExistence(timeout: timeout))
+        XCTAssertTrue(element(offlineApp, "next-train").exists)
+        let offlineFrames = try frames(offlineApp, tracked)
+        try assertFramesEqual(trainsFrames, offlineFrames, tracked: tracked, label: "trains vs offlineWithData")
+        offlineApp.terminate()
+
+        // Empty-feed state keeps direction control and top of the board stationary.
+        let noTrainsApp = launch(scenario: "noTrains", location: "40.7190,-74.0430")
+        let empty = element(noTrainsApp, "state-no-trains")
+        XCTAssertTrue(empty.waitForExistence(timeout: timeout))
+        let noTrainsControl = element(noTrainsApp, "direction-control").frame
+        assertFrameEqual(try XCTUnwrap(trainsFrames["direction-control"]), noTrainsControl, label: "direction-control on trains vs noTrains")
+        XCTAssertEqual(empty.frame.minY, trainsBoardMinY, accuracy: 0.5, "board top shifted in noTrains")
     }
 
     // MARK: Helpers
 
     @MainActor
-    private func assertCompactGap(following: CGRect, favorites: CGRect, label: String) {
-        let gap = favorites.minY - following.maxY
-        XCTAssertGreaterThanOrEqual(gap, 8, "Favorites overlaps following card in \(label) (gap: \(gap))")
-        XCTAssertLessThanOrEqual(gap, maxGapToFavorites, "Dead space between following card and Favorites in \(label): \(gap) pt > \(maxGapToFavorites) pt")
+    private func assertOnScreen(_ app: XCUIApplication, _ frame: CGRect, _ name: String) {
+        XCTAssertFalse(frame.isEmpty, "\(name) frame is empty")
+        XCTAssertGreaterThanOrEqual(frame.minX, 0, "\(name) is off-screen left (\(frame))")
+        XCTAssertLessThanOrEqual(frame.maxX, app.frame.width + 1, "\(name) is off-screen right (\(frame) vs width \(app.frame.width))")
     }
 
     /// One accessibility lookup per element: `.frame` fails the test if nothing matches, and an
@@ -160,12 +213,15 @@ final class LayoutUITests: PATHStatUITestCase {
     @MainActor
     private func assertFramesEqual(_ a: [String: CGRect], _ b: [String: CGRect], tracked: [String], label: String) throws {
         for id in tracked {
-            let first = try XCTUnwrap(a[id], id)
-            let second = try XCTUnwrap(b[id], id)
-            XCTAssertEqual(first.minX, second.minX, accuracy: 0.5, "\(id) x moved when \(label)")
-            XCTAssertEqual(first.minY, second.minY, accuracy: 0.5, "\(id) y moved when \(label)")
-            XCTAssertEqual(first.width, second.width, accuracy: 0.5, "\(id) width changed when \(label)")
-            XCTAssertEqual(first.height, second.height, accuracy: 0.5, "\(id) height changed when \(label)")
+            assertFrameEqual(try XCTUnwrap(a[id], id), try XCTUnwrap(b[id], id), label: "\(id) when \(label)")
         }
+    }
+
+    @MainActor
+    private func assertFrameEqual(_ first: CGRect, _ second: CGRect, label: String) {
+        XCTAssertEqual(first.minX, second.minX, accuracy: 0.5, "\(label): x moved")
+        XCTAssertEqual(first.minY, second.minY, accuracy: 0.5, "\(label): y moved")
+        XCTAssertEqual(first.width, second.width, accuracy: 0.5, "\(label): width changed")
+        XCTAssertEqual(first.height, second.height, accuracy: 0.5, "\(label): height changed")
     }
 }

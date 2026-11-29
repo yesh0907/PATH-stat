@@ -1,48 +1,63 @@
 import XCTest
 
-/// Station picker, direction swipes, station favorites and Live Activity interactions in scenario mode.
+/// Station picker, direction swipes, More dropdown favorites (including disabled entries),
+/// Edit Favorites sheet, and Live Activity interactions in scenario mode.
 final class InteractionUITests: PATHStatUITestCase {
     @MainActor
-    func testStationPickerChangesOrigin() {
-        let app = launch(scenario: "trains")
+    func testStationPickerChangesOriginAndShowsMatchingTrainsOnScreen() {
+        let app = launch(scenario: "trains", location: "40.7190,-74.0430")
         let header = element(app, "station-header")
         XCTAssertTrue(header.waitForExistence(timeout: timeout))
         header.tap()
-        let hoboken = element(app, "station-HOB")
-        XCTAssertTrue(hoboken.waitForExistence(timeout: timeout))
+
+        // Change origin to Newport (33rd St stays selected as a More destination while quick picks
+        // become Home and Work). Verify the visible train card is physically on-screen and matches 33rd St.
+        let newport = element(app, "station-NEW")
+        XCTAssertTrue(newport.waitForExistence(timeout: timeout))
         attachScreenshot(app, "station-picker")
-        hoboken.tap()
+        newport.tap()
+
         XCTAssertTrue(header.waitForExistence(timeout: timeout))
-        wait(for: header, "label CONTAINS 'Hoboken'")
-        // 33rd St is still reachable from Hoboken (Hoboken–33rd St), so the destination is kept
-        // while the quick picks update to Home (Grove St) and Work (23rd St).
+        wait(for: header, "label CONTAINS 'Newport'")
         XCTAssertTrue(element(app, "destination-GRV").exists)
         XCTAssertTrue(element(app, "destination-23S").exists)
         wait(for: element(app, "more-destinations"), "label CONTAINS 'selected 33rd St'")
+
+        let next = element(app, "next-train")
+        XCTAssertTrue(next.waitForExistence(timeout: timeout))
+        assertOnScreen(app, next, "next-train after origin change to Newport")
+        XCTAssertTrue(next.label.hasPrefix("Next train to 33rd Street"), "Expected 33rd Street trains on screen, got: \(next.label)")
+        XCTAssertFalse(next.label.hasPrefix("Next train to Journal Square"), next.label)
+        attachScreenshot(app, "newport-33rd-on-screen")
     }
 
     @MainActor
     func testDirectionControlSwipesBetweenQuickPicks() {
-        // At Grove St the quick picks read 33rd St (left) then WTC (right).
+        // At Grove St with default favorites (Home, Work), quick picks read Work (left) then 33rd St (right),
+        // starting on 33rd St per the smart rule.
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
         let control = element(app, "direction-control")
         XCTAssertTrue(control.waitForExistence(timeout: timeout))
         XCTAssertTrue(element(app, "destination-33S").isSelected)
 
-        control.swipeLeft()
-        wait(for: element(app, "destination-WTC"), "isSelected == true")
+        control.swipeRight()
+        wait(for: element(app, "destination-23S"), "isSelected == true")
         XCTAssertFalse(element(app, "destination-33S").isSelected)
+
+        // Already at the leftmost quick pick: another right swipe changes nothing.
+        control.swipeRight()
+        XCTAssertTrue(element(app, "destination-23S").isSelected)
+
+        control.swipeLeft()
+        wait(for: element(app, "destination-33S"), "isSelected == true")
 
         // Already at the rightmost quick pick: another left swipe changes nothing.
         control.swipeLeft()
-        XCTAssertTrue(element(app, "destination-WTC").isSelected)
-
-        control.swipeRight()
-        wait(for: element(app, "destination-33S"), "isSelected == true")
+        XCTAssertTrue(element(app, "destination-33S").isSelected)
 
         // Taps still work.
-        element(app, "destination-WTC").tap()
-        wait(for: element(app, "destination-WTC"), "isSelected == true")
+        element(app, "destination-23S").tap()
+        wait(for: element(app, "destination-23S"), "isSelected == true")
         XCTAssertTrue(element(app, "more-destinations").exists)
     }
 
@@ -61,11 +76,11 @@ final class InteractionUITests: PATHStatUITestCase {
         wait(for: more, "label CONTAINS 'selected Hoboken'")
 
         control.swipeRight()
-        wait(for: element(app, "destination-WTC"), "isSelected == true")
+        wait(for: element(app, "destination-33S"), "isSelected == true")
 
         control.swipeLeft()
         wait(for: more, "label CONTAINS 'selected Hoboken'")
-        XCTAssertFalse(element(app, "destination-WTC").isSelected)
+        XCTAssertFalse(element(app, "destination-33S").isSelected)
     }
 
     @MainActor
@@ -78,67 +93,71 @@ final class InteractionUITests: PATHStatUITestCase {
         XCTAssertTrue(element(app, "destination-33S").isSelected)
 
         let controlBefore = element(app, "direction-control").frame
-        let favoritesBefore = element(app, "favorites-section").frame
-        let firstFavoriteBefore = element(app, "favorite-GRV").frame
+        let nextBefore = nextTrain.frame
 
-        // Swipe left directly on the next-train card → moves to WTC.
-        nextTrain.swipeLeft()
-        wait(for: element(app, "destination-WTC"), "isSelected == true")
-        XCTAssertTrue(nextTrain.label.contains("World Trade Center"), nextTrain.label)
-
-        // Chrome and Favorites stay stationary after a content swipe.
+        // Swipe right directly on the next-train card → moves from 33rd St (slot 2) to Work (slot 1).
+        nextTrain.swipeRight()
+        wait(for: element(app, "destination-23S"), "isSelected == true")
+        assertOnScreen(app, nextTrain, "next-train after swipe to Work")
         XCTAssertEqual(element(app, "direction-control").frame.minY, controlBefore.minY, accuracy: 0.5)
         XCTAssertEqual(element(app, "direction-control").frame.height, controlBefore.height, accuracy: 0.5)
-        XCTAssertEqual(element(app, "favorites-section").frame.minY, favoritesBefore.minY, accuracy: 0.5)
-        XCTAssertEqual(element(app, "favorite-GRV").frame.minY, firstFavoriteBefore.minY, accuracy: 0.5)
+        XCTAssertEqual(nextTrain.frame.minY, nextBefore.minY, accuracy: 0.5)
+
+        // Swipe left directly on the next-train card → moves back to 33rd St.
+        nextTrain.swipeLeft()
+        wait(for: element(app, "destination-33S"), "isSelected == true")
+
+        // Swipe right on the following-train card → moves to Work.
+        followingTrain.swipeRight()
+        wait(for: element(app, "destination-23S"), "isSelected == true")
+
+        // Swipe left on the board container → moves back to 33rd St.
+        board.swipeLeft()
+        wait(for: element(app, "destination-33S"), "isSelected == true")
+
+        // Select WTC via More, swipe right to 33rd St, then swipe left on content back to WTC.
+        element(app, "more-destinations").tap()
+        let wtc = element(app, "menu-destination-WTC")
+        XCTAssertTrue(wtc.waitForExistence(timeout: timeout))
+        wtc.tap()
+        wait(for: element(app, "more-destinations"), "label CONTAINS 'selected WTC'")
+        assertOnScreen(app, nextTrain, "next-train on WTC")
+        XCTAssertTrue(nextTrain.label.contains("World Trade Center"), nextTrain.label)
         attachScreenshot(app, "content-swipe-wtc")
 
-        // Swipe right directly on the next-train card → moves back to 33rd St.
         nextTrain.swipeRight()
         wait(for: element(app, "destination-33S"), "isSelected == true")
 
-        // Swipe left on the following-train card (board area) → moves to WTC.
-        followingTrain.swipeLeft()
-        wait(for: element(app, "destination-WTC"), "isSelected == true")
-
-        // Swipe right on the board container → moves back to 33rd St.
-        board.swipeRight()
-        wait(for: element(app, "destination-33S"), "isSelected == true")
+        nextTrain.swipeLeft()
+        wait(for: element(app, "more-destinations"), "label CONTAINS 'selected WTC'")
+        assertOnScreen(app, nextTrain, "next-train after swipe back to WTC")
+        XCTAssertTrue(nextTrain.label.contains("World Trade Center"), nextTrain.label)
 
         // Vertical scroll does not switch destination.
         nextTrain.swipeUp()
-        XCTAssertTrue(element(app, "destination-33S").isSelected)
-        XCTAssertFalse(element(app, "destination-WTC").isSelected)
+        XCTAssertTrue(element(app, "more-destinations").label.contains("selected WTC"))
     }
 
-    // MARK: Station favorites
+    // MARK: More dropdown favorites & Edit Favorites sheet
 
     @MainActor
-    func testWorkFavoriteUsesCurrentStationAsOrigin() {
+    func testMoreMenuShowsDisabledUnreachableFavorites() {
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
-        XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
+        let more = element(app, "more-destinations")
+        XCTAssertTrue(more.waitForExistence(timeout: timeout))
 
-        // Home is Grove St, where the rider already is.
-        let home = element(app, "favorite-GRV")
-        XCTAssertTrue(home.exists)
-        XCTAssertTrue(home.label.localizedCaseInsensitiveContains("you're here"), home.label)
+        // At Grove St: Home is the current station and appears disabled with "You're here".
+        more.tap()
+        let homeItem = element(app, "menu-favorite-GRV")
+        XCTAssertTrue(homeItem.waitForExistence(timeout: timeout))
+        XCTAssertFalse(homeItem.isEnabled, "Current-station favorite should be disabled in More menu")
+        attachScreenshot(app, "more-menu-grove-disabled-home")
+        // Dismiss menu by tapping 33rd St (still selected) or tapping outside.
+        element(app, "menu-destination-33S").tap()
+        XCTAssertTrue(element(app, "destination-33S").isSelected)
 
-        let work = element(app, "favorite-23S")
-        XCTAssertTrue(work.exists)
-        XCTAssertFalse(work.label.contains("no direct service"), work.label)
-        attachScreenshot(app, "station-favorites")
-        work.tap()
-
-        wait(for: element(app, "more-destinations"), "label CONTAINS 'selected 23rd'")
-        XCTAssertTrue(element(app, "station-header").label.contains("Grove Street"))
-        XCTAssertTrue(work.isSelected)
-    }
-
-    @MainActor
-    func testFavoriteWithoutDirectServiceShowsMessageAndKeepsTrip() {
-        let app = launch(scenario: "trains")
+        // Switch origin to Newark: Work (23rd St) has no direct train and appears disabled.
         let header = element(app, "station-header")
-        XCTAssertTrue(header.waitForExistence(timeout: timeout))
         header.tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: timeout))
@@ -148,65 +167,59 @@ final class InteractionUITests: PATHStatUITestCase {
         XCTAssertTrue(newark.waitForExistence(timeout: timeout))
         newark.tap()
         wait(for: header, "label CONTAINS 'Newark'")
+        XCTAssertTrue(element(app, "destination-GRV").exists)
+        XCTAssertTrue(element(app, "destination-WTC").exists)
 
-        let work = element(app, "favorite-23S")
-        scroll(app, until: work, direction: .up)
-        XCTAssertTrue(work.label.contains("no direct service"), work.label)
-        work.tap()
-        let message = element(app, "favorite-message")
-        XCTAssertTrue(message.waitForExistence(timeout: timeout))
-        XCTAssertEqual(message.label, "No direct service from Newark to 23rd St")
-        attachScreenshot(app, "favorite-unavailable")
-        scroll(app, until: header, direction: .down)
-        XCTAssertTrue(header.label.contains("Newark"))
+        more.tap()
+        let workItem = element(app, "menu-favorite-23S")
+        XCTAssertTrue(workItem.waitForExistence(timeout: timeout))
+        XCTAssertFalse(workItem.isEnabled, "Unreachable favorite should be disabled in More menu")
+        attachScreenshot(app, "more-menu-newark-disabled-work")
     }
 
     @MainActor
-    func testAddRenameAndRemoveFavorite() {
+    func testEditFavoritesFromMoreMenuUpdatesDirectionControl() {
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
-        XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
+        let more = element(app, "more-destinations")
+        XCTAssertTrue(more.waitForExistence(timeout: timeout))
 
-        // Add WTC via the star button next to the trip title.
-        element(app, "destination-WTC").tap()
-        wait(for: element(app, "destination-WTC"), "isSelected == true")
-        element(app, "favorite-toggle").tap()
-        let wtcFavorite = element(app, "favorite-WTC")
-        XCTAssertTrue(wtcFavorite.waitForExistence(timeout: timeout))
+        // Open Edit Favorites sheet from More menu.
+        more.tap()
+        let editButton = element(app, "edit-favorites-button")
+        XCTAssertTrue(editButton.waitForExistence(timeout: timeout))
+        editButton.tap()
+        XCTAssertTrue(element(app, "edit-favorites-sheet").waitForExistence(timeout: timeout))
 
-        // Add Hoboken via the station picker's star button.
-        element(app, "station-header").tap()
-        let hobStar = element(app, "station-favorite-HOB")
-        XCTAssertTrue(hobStar.waitForExistence(timeout: timeout))
-        hobStar.tap()
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(element(app, "favorite-HOB").waitForExistence(timeout: timeout))
-
-        // Rename WTC via Edit mode.
-        element(app, "favorites-edit-button").tap()
-        let renameWTC = element(app, "favorite-rename-WTC")
+        // Add WTC, then rename it to "Downtown".
+        let addWTC = element(app, "edit-favorite-add-WTC")
+        scroll(app, until: addWTC, direction: .up)
+        addWTC.tap()
+        let renameWTC = element(app, "edit-favorite-rename-WTC")
         XCTAssertTrue(renameWTC.waitForExistence(timeout: timeout))
         renameWTC.tap()
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: timeout))
         field.typeText("Downtown")
         app.alerts.buttons["Save"].tap()
-        wait(for: wtcFavorite, "label CONTAINS 'Downtown'")
-        attachScreenshot(app, "favorite-renamed")
+        wait(for: element(app, "edit-favorite-WTC"), "label CONTAINS 'Downtown'")
+        attachScreenshot(app, "edit-favorites-renamed")
 
-        // Remove WTC and Hoboken via Edit mode.
-        let removeWTC = element(app, "favorite-remove-WTC")
+        element(app, "edit-favorites-done").tap()
+        XCTAssertTrue(element(app, "destination-WTC").waitForExistence(timeout: timeout))
+        XCTAssertTrue(element(app, "destination-WTC").label.contains("Downtown"))
+
+        // Re-open Edit Favorites and remove WTC; direction control returns to Work + 33rd St.
+        more.tap()
+        XCTAssertTrue(editButton.waitForExistence(timeout: timeout))
+        editButton.tap()
+        let removeWTC = element(app, "edit-favorite-remove-WTC")
         XCTAssertTrue(removeWTC.waitForExistence(timeout: timeout))
         removeWTC.tap()
-        wait(for: wtcFavorite, "exists == false")
+        wait(for: element(app, "edit-favorite-WTC"), "exists == false")
+        element(app, "edit-favorites-done").tap()
 
-        let removeHOB = element(app, "favorite-remove-HOB")
-        XCTAssertTrue(removeHOB.waitForExistence(timeout: timeout))
-        removeHOB.tap()
-        wait(for: element(app, "favorite-HOB"), "exists == false")
-
-        element(app, "favorites-edit-button").tap()
-        XCTAssertTrue(element(app, "favorite-GRV").exists)
-        XCTAssertTrue(element(app, "favorite-23S").exists)
+        XCTAssertTrue(element(app, "destination-23S").waitForExistence(timeout: timeout))
+        XCTAssertTrue(element(app, "destination-33S").waitForExistence(timeout: timeout))
     }
 
     // MARK: Live Activity (in-memory stub backend in scenario mode)
@@ -234,5 +247,13 @@ final class InteractionUITests: PATHStatUITestCase {
         XCTAssertTrue(element(app, "live-activity-button").waitForExistence(timeout: timeout))
         XCTAssertFalse(element(app, "live-activity-stop").exists)
         attachScreenshot(app, "live-activity-stopped")
+    }
+
+    @MainActor
+    private func assertOnScreen(_ app: XCUIApplication, _ target: XCUIElement, _ name: String) {
+        let frame = target.frame
+        XCTAssertFalse(frame.isEmpty, "\(name) frame is empty")
+        XCTAssertGreaterThanOrEqual(frame.minX, 0, "\(name) is off-screen left (\(frame))")
+        XCTAssertLessThanOrEqual(frame.maxX, app.frame.width + 1, "\(name) is off-screen right (\(frame) vs width \(app.frame.width))")
     }
 }
