@@ -86,7 +86,14 @@ public struct TripStore: Sendable {
 
     private func migratedLegacyFavorites() -> [FavoriteStation] {
         let trips = decode([Trip].self, Self.legacyFavoritesKey)
-        let presets = decode([FavoriteStation.LegacyStationPreset].self, Self.legacyStationPresetsKey)
+        // Before `FavoriteStation`, an absent `stationPresets` key implicitly defaulted to
+        // Work (23rd St), while an explicitly saved empty array meant the user removed it.
+        let presets: [FavoriteStation.LegacyStationPreset]
+        if defaults.object(forKey: Self.legacyStationPresetsKey) != nil {
+            presets = decode([FavoriteStation.LegacyStationPreset].self, Self.legacyStationPresetsKey) ?? []
+        } else {
+            presets = [FavoriteStation.LegacyStationPreset(name: "Work", destination: .twentyThirdStreet)]
+        }
         return FavoriteStation.migrate(legacyTrips: trips, legacyPresets: presets)
     }
 

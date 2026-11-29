@@ -16,9 +16,6 @@ public final class BoardModel {
     /// When the current `snapshot` was fetched.
     public private(set) var lastFetchAt: Date?
     public private(set) var favorites: [FavoriteStation]
-    /// Set when a favourite destination can't be reached directly from the current origin;
-    /// cleared by the next trip change.
-    public private(set) var favoriteMessage: String?
 
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private let store: TripStore
@@ -128,7 +125,6 @@ public final class BoardModel {
     /// selections never touch the stored last trip.
     public func select(_ trip: Trip, manual: Bool) {
         self.trip = trip
-        favoriteMessage = nil
         if manual {
             hasManualSelection = true
             store.lastTrip = trip
@@ -184,42 +180,14 @@ public final class BoardModel {
         isFavorite(trip.destination)
     }
 
+    /// Reachability of `favorite` from the current origin on a single PATH line.
+    public func reachability(of favorite: FavoriteStation) -> FavoriteReachability {
+        favorite.reachability(from: trip.origin)
+    }
+
     /// Whether `favorite` has direct service from the current origin (and isn't the origin itself).
     public func isReachable(_ favorite: FavoriteStation) -> Bool {
-        favorite.station != trip.origin && favorite.isReachable(from: trip.origin)
-    }
-
-    /// "No direct service from Newark to 23rd St".
-    public func unavailableMessage(for favorite: FavoriteStation) -> String {
-        let from = StationCatalog.station(trip.origin).shortName
-        let to = StationCatalog.station(favorite.station).shortName
-        return "No direct service from \(from) to \(to)"
-    }
-
-    /// Rides from the current origin toward `favorite.station` when one line serves it.
-    /// Does nothing when already at `favorite.station`; sets `favoriteMessage` when no single
-    /// line connects them.
-    public func selectFavorite(_ favorite: FavoriteStation) {
-        guard favorite.station != trip.origin else { return }
-        guard favorite.isReachable(from: trip.origin) else {
-            favoriteMessage = unavailableMessage(for: favorite)
-            return
-        }
-        select(Trip.route(from: trip.origin, to: favorite.station), manual: true)
-    }
-
-    /// Toggles the current destination in `favorites`.
-    public func toggleCurrentDestinationFavorite() {
-        toggleFavorite(trip.destination)
-    }
-
-    /// Toggles `station` in `favorites`.
-    public func toggleFavorite(_ station: StationCode) {
-        if isFavorite(station) {
-            removeFavorite(station)
-        } else {
-            addFavorite(station)
-        }
+        reachability(of: favorite) == .reachable
     }
 
     /// Adds `station` to `favorites` with an optional nickname, or updates its nickname if already saved.
@@ -245,6 +213,18 @@ public final class BoardModel {
 
     public func removeFavorite(_ station: StationCode) {
         favorites.removeAll { $0.station == station }
+        store.favoriteStations = favorites
+    }
+
+    /// Reorders saved favourites (used by Edit Favorites); order determines quick-pick priority.
+    public func moveFavorites(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let moving = source.sorted().map { favorites[$0] }
+        let removedBeforeDestination = source.filter { $0 < destination }.count
+        for index in source.sorted(by: >) {
+            favorites.remove(at: index)
+        }
+        let target = max(0, min(destination - removedBeforeDestination, favorites.count))
+        favorites.insert(contentsOf: moving, at: target)
         store.favoriteStations = favorites
     }
 }

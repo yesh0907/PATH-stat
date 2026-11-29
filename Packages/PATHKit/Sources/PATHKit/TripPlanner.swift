@@ -27,43 +27,43 @@ public enum TripPlanner {
     }
 
     /// The two one-tap destinations for the direction control:
-    /// - At Grove St: 33rd St (matching the smart trip) plus the first reachable favourite on a
-    ///   different branch/line set (e.g. WTC, Newark, Hoboken), falling back to WTC.
-    /// - Elsewhere: Home (Grove St) first, plus the first reachable favourite (e.g. Work / 23rd St),
-    ///   falling back to 33rd St, WTC, or the first terminus option.
+    /// 1. Directly reachable favourites come first, in the user's favourite order (up to 2 slots).
+    /// 2. Any remaining slots are filled with smart picks: at Grove St `33rd St` then `WTC`;
+    ///    elsewhere `Home` (Grove St), then `33rd St`, then `WTC`, then the station's first
+    ///    reachable terminus / stop option.
     /// Always returns two distinct stations ≠ `origin`, both directly reachable on one line.
     public static func quickDestinations(
         from origin: StationCode,
         favorites: [FavoriteStation] = []
     ) -> [StationCode] {
-        let reachableFavorites = favorites
-            .map(\.station)
-            .filter { $0 != origin && !StationCatalog.lines(serving: origin, to: $0).isEmpty }
+        var result: [StationCode] = []
 
-        if origin == homeStation {
-            let primary: StationCode = .thirtyThirdStreet
-            let primaryLines = Set(StationCatalog.lines(serving: origin, to: primary))
-            let second = reachableFavorites.first {
-                $0 != primary && Set(StationCatalog.lines(serving: origin, to: $0)) != primaryLines
-            } ?? .worldTradeCenter
-            return [primary, second]
-        }
-
-        var result: [StationCode] = [homeStation]
-        if let favorite = reachableFavorites.first(where: { !result.contains($0) }) {
-            result.append(favorite)
-        } else {
-            let preferred: [StationCode] = [.thirtyThirdStreet, .worldTradeCenter]
-            if let extra = preferred.first(where: {
-                $0 != origin && !result.contains($0) && !StationCatalog.lines(serving: origin, to: $0).isEmpty
-            }) {
-                result.append(extra)
-            } else if let fallback = StationCatalog.destinationOptions(from: origin).termini
-                .map(\.destination)
-                .first(where: { !result.contains($0) && $0 != origin }) {
-                result.append(fallback)
+        for favorite in favorites where result.count < 2 {
+            if favorite.reachability(from: origin) == .reachable, !result.contains(favorite.station) {
+                result.append(favorite.station)
             }
         }
+
+        let smartPicks: [StationCode] = origin == homeStation
+            ? [.thirtyThirdStreet, .worldTradeCenter]
+            : [homeStation, .thirtyThirdStreet, .worldTradeCenter]
+        for candidate in smartPicks where result.count < 2 {
+            if candidate != origin,
+               !result.contains(candidate),
+               !StationCatalog.lines(serving: origin, to: candidate).isEmpty {
+                result.append(candidate)
+            }
+        }
+
+        if result.count < 2 {
+            let options = StationCatalog.destinationOptions(from: origin)
+            for option in options.termini + options.otherStops where result.count < 2 {
+                if option.destination != origin, !result.contains(option.destination) {
+                    result.append(option.destination)
+                }
+            }
+        }
+
         return result
     }
 

@@ -164,6 +164,7 @@ struct TripStoreMigrationTests {
 
             shared.migrateIfNeeded(from: legacy)
             #expect(shared.favoriteStations == [
+                FavoriteStation(station: .twentyThirdStreet, nickname: "Work"),
                 FavoriteStation(station: .groveStreet, nickname: "Going home"),
                 FavoriteStation(station: .worldTradeCenter, nickname: nil),
             ])

@@ -1,8 +1,18 @@
 import Foundation
 
+/// Whether a saved favourite destination can be reached directly from the currently viewed station.
+public enum FavoriteReachability: Equatable, Sendable {
+    /// At least one PATH line serves `origin` → `station` directly.
+    case reachable
+    /// The rider is already viewing `station`.
+    case currentStation
+    /// No single PATH line serves `origin` → `station` directly (requires a transfer).
+    case noDirectTrain
+}
+
 /// A saved destination station with an optional nickname, e.g. `Home` (Grove St) or `Work` (23rd St).
-/// Applied to whichever station is currently being viewed, so tapping it shows trains from the
-/// current station toward `station` when one line serves that trip.
+/// Reachable favourites become quick-pick segments in the direction control; unreachable ones
+/// appear disabled in the More menu with a short reason.
 public struct FavoriteStation: Codable, Hashable, Sendable, Identifiable {
     public static let maxNicknameLength = 20
 
@@ -33,9 +43,15 @@ public struct FavoriteStation: Codable, Hashable, Sendable, Identifiable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Whether one line serves `origin` → `station`.
+    /// Reachability of `station` from `origin` on a single PATH line ("toward X" semantics).
+    public func reachability(from origin: StationCode) -> FavoriteReachability {
+        if station == origin { return .currentStation }
+        return StationCatalog.lines(serving: origin, to: station).isEmpty ? .noDirectTrain : .reachable
+    }
+
+    /// Whether one line serves `origin` → `station` directly.
     public func isReachable(from origin: StationCode) -> Bool {
-        !StationCatalog.lines(serving: origin, to: station).isEmpty
+        reachability(from: origin) == .reachable
     }
 
     /// Legacy station-preset wire format from PR #26, kept only for one-time migration.
