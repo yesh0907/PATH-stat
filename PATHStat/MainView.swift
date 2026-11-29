@@ -1,8 +1,10 @@
 import CoreLocation
 import PATHKit
 import SwiftUI
+import UIKit
 
-/// The main screen: station, direction control, horizontally paged train board, and station favourites.
+/// The main screen: station header, direction control (with reachable favorites as quick picks
+/// and all destinations + Edit Favorites in More), and swipeable train board.
 struct MainView: View {
     let model: BoardModel
     let location: LocationService
@@ -10,6 +12,8 @@ struct MainView: View {
     var widgetSync: WidgetSync?
     let liveActivities: LiveActivityController
     let feedback: FeedbackCenter
+    /// Non-nil only in `Scenario.loadingThenTrains` to release the loading gate in UI tests.
+    var completeLoad: (() -> Void)?
 
     /// Feed refresh cadence while the screen is visible and the app is active.
     static let refreshInterval: Duration = .seconds(20)
@@ -17,6 +21,7 @@ struct MainView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingStationPicker = false
+    @State private var showingEditFavorites = false
     @State private var showingFeedbackSettings = false
     /// Remembers a destination picked from More when swiping right to the last quick pick,
     /// so the immediately following left swipe returns to it.
@@ -27,7 +32,7 @@ struct MainView: View {
         let tripID: String
     }
 
-    /// Ordered destinations shown in the horizontal pager: the two quick picks, plus a third page
+    /// Ordered destinations reachable via horizontal swipe: the two quick picks, plus a third page
     /// whenever a More destination is active or remembered for swipe-back.
     private var visibleDestinations: [StationCode] {
         let quick = model.quickDestinations
@@ -75,13 +80,15 @@ struct MainView: View {
                         }
                     }
                     DirectionControl(
+                        origin: model.trip.origin,
                         quick: model.quickDestinations,
                         favorites: model.favorites,
                         options: model.destinationOptions,
                         selected: model.trip.destination,
                         pages: visibleDestinations,
                         select: { selectDestination($0, viaSwipe: false) },
-                        swipeSelect: { selectDestination($0, viaSwipe: true) }
+                        swipeSelect: { selectDestination($0, viaSwipe: true) },
+                        editFavorites: { showingEditFavorites = true }
                     )
                 }
                 .padding(.horizontal)
@@ -90,10 +97,6 @@ struct MainView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         tripHeader(now: context.date)
                             .padding(.horizontal)
-                        if model.board(now: context.date) != nil, model.errorMessage != nil, let fetchedAt = model.lastFetchAt {
-                            OfflineBanner(age: context.date.timeIntervalSince(fetchedAt))
-                                .padding(.horizontal)
-                        }
                         BoardPager(
                             model: model,
                             now: context.date,
@@ -102,27 +105,22 @@ struct MainView: View {
                             selectDestination: { selectDestination($0, viaSwipe: true) },
                             startLiveActivity: startLiveActivity
                         )
-                        .id(model.trip.origin)
                     }
                 }
-
-                FavoritesSection(
-                    favorites: model.favorites,
-                    origin: model.trip.origin,
-                    destination: model.trip.destination,
-                    isReachable: model.isReachable,
-                    favoriteMessage: model.favoriteMessage,
-                    select: { favorite in
-                        swipeReturnDestination = nil
-                        model.selectFavorite(favorite)
-                    },
-                    rename: model.renameFavorite,
-                    remove: model.removeFavorite,
-                    startLiveActivity: startLiveActivity
-                )
-                .padding(.horizontal)
             }
             .padding(.vertical)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let completeLoad {
+                Button(action: completeLoad) {
+                    Color.gray.opacity(0.02)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Complete load")
+                .accessibilityIdentifier("debug-complete-load")
+            }
         }
         .environment(feedback)
         .background(Color(.systemGroupedBackground))
@@ -200,10 +198,20 @@ struct MainView: View {
                 select: { station in
                     swipeReturnDestination = nil
                     model.selectStation(station)
-                },
-                toggleFavorite: model.toggleFavorite
+                }
             )
             .onAppear { feedback.currentScreen = "station picker" }
+            .onDisappear { feedback.currentScreen = "main" }
+        }
+        .sheet(isPresented: $showingEditFavorites) {
+            EditFavoritesView(
+                favorites: model.favorites,
+                add: { model.addFavorite($0) },
+                rename: model.renameFavorite,
+                remove: model.removeFavorite,
+                move: model.moveFavorites
+            )
+            .onAppear { feedback.currentScreen = "edit favorites" }
             .onDisappear { feedback.currentScreen = "main" }
         }
         .sheet(isPresented: $showingFeedbackSettings) {
@@ -219,8 +227,6 @@ struct MainView: View {
         if viaSwipe {
             if !quick.contains(previous), destination == quick.last {
                 swipeReturnDestination = previous
-            } else if destination == swipeReturnDestination {
-                swipeReturnDestination = nil
             } else {
                 swipeReturnDestination = nil
             }
@@ -288,42 +294,41 @@ struct MainView: View {
     }
 
     private func tripHeader(now: Date) -> some View {
-        let destinationShort = StationCatalog.station(model.trip.destination).shortName
-        let isFavorite = model.isCurrentDestinationFavorite
-        return HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.trip.title)
-                    .font(.headline)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    .accessibilityIdentifier("trip-title")
-                FreshnessCaption(
-                    board: model.board(now: now),
-                    now: now,
-                    showingSchedule: model.nextScheduledDeparture(now: now) != nil,
-                    isOffline: model.errorMessage != nil && model.snapshot == nil
-                )
-            }
-            Spacer(minLength: 8)
-            Button(action: model.toggleCurrentDestinationFavorite) {
-                Image(systemName: isFavorite ? "star.fill" : "star")
-                    .font(.title3)
-                    .foregroundStyle(isFavorite ? Color.yellow : Color.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isFavorite
-                ? "Remove \(destinationShort) from Favorites"
-                : "Add \(destinationShort) to Favorites")
-            .accessibilityIdentifier("favorite-toggle")
+        VStack(alignment: .leading, spacing: 2) {
+            Text(model.trip.title)
+                .font(.headline)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .accessibilityIdentifier("trip-title")
+            tripStatusCaption(now: now)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Renders either the in-place offline refresh notice or the feed freshness line in the same
+    /// single-line slot so a failed refresh never pushes the train cards downward.
+    @ViewBuilder
+    private func tripStatusCaption(now: Date) -> some View {
+        if model.board(now: now) != nil, model.errorMessage != nil, let fetchedAt = model.lastFetchAt {
+            OfflineStatusCaption(age: now.timeIntervalSince(fetchedAt))
+        } else {
+            FreshnessCaption(
+                board: model.board(now: now),
+                now: now,
+                showingSchedule: model.nextScheduledDeparture(now: now) != nil,
+                isOffline: model.errorMessage != nil && model.snapshot == nil
+            )
         }
     }
 }
 
 // MARK: - Direction control
 
-/// Three equal-width segments in one capsule track — the two quick destinations, then a menu
-/// of everything else. The accent pill slides between segments with no layout shift: same
-/// width, font weight and padding whether selected or not.
+/// Three equal-width segments in one capsule track — two quick picks (reachable favorites first,
+/// filled with smart picks) plus a More dropdown listing all destinations, unreachable favorites
+/// (disabled with reason), and Edit Favorites. Segment count and widths stay fixed so switching
+/// destinations or changing stations never shifts or resizes controls.
 private struct DirectionControl: View {
+    let origin: StationCode
     let quick: [StationCode]
     let favorites: [FavoriteStation]
     let options: (termini: [DestinationOption], otherStops: [DestinationOption])
@@ -331,6 +336,7 @@ private struct DirectionControl: View {
     let pages: [StationCode]
     let select: (StationCode) -> Void
     let swipeSelect: (StationCode) -> Void
+    let editFavorites: () -> Void
 
     @Namespace private var namespace
 
@@ -414,7 +420,7 @@ private struct DirectionControl: View {
 
     private func quickAccessibilityLabel(for code: StationCode, favorite: FavoriteStation?) -> String {
         let short = StationCatalog.station(code).shortName
-        if code == TripPlanner.homeStation {
+        if code == TripPlanner.homeStation, favorite?.nickname == nil || favorite?.nickname == "Home" {
             return "Destination \(short), home"
         }
         if let nickname = favorite?.nickname {
@@ -426,6 +432,12 @@ private struct DirectionControl: View {
     private var moreSegment: some View {
         let selectedDisplay = favorite(for: selected)?.displayName ?? StationCatalog.station(selected).shortName
         return Menu {
+            if !favorites.isEmpty {
+                ForEach(favorites) { favorite in
+                    favoriteMenuButton(favorite)
+                }
+                Divider()
+            }
             ForEach(options.termini) { option in
                 menuButton(option)
             }
@@ -435,6 +447,11 @@ private struct DirectionControl: View {
             ForEach(options.otherStops) { option in
                 menuButton(option)
             }
+            Divider()
+            Button(action: editFavorites) {
+                Label("Edit Favorites…", systemImage: "star")
+            }
+            .accessibilityIdentifier("edit-favorites-button")
         } label: {
             HStack(spacing: 4) {
                 Text(moreIsSelected ? selectedDisplay : "More")
@@ -464,6 +481,41 @@ private struct DirectionControl: View {
         .accessibilityIdentifier("more-destinations")
     }
 
+    @ViewBuilder
+    private func favoriteMenuButton(_ favorite: FavoriteStation) -> some View {
+        let station = StationCatalog.station(favorite.station)
+        let reachability = favorite.reachability(from: origin)
+        switch reachability {
+        case .reachable:
+            Button {
+                select(favorite.station)
+            } label: {
+                Text(favorite.displayName)
+                if favorite.nickname != nil {
+                    Text(station.shortName)
+                }
+                Image(systemName: favorite.station == selected ? "checkmark" : "star.fill")
+            }
+            .accessibilityIdentifier("menu-favorite-\(favorite.station.rawValue)")
+        case .currentStation:
+            Button {} label: {
+                Text(favorite.displayName)
+                Text(favorite.nickname != nil ? "\(station.shortName) · You're here" : "You're here")
+                Image(systemName: "location.fill")
+            }
+            .disabled(true)
+            .accessibilityIdentifier("menu-favorite-\(favorite.station.rawValue)")
+        case .noDirectTrain:
+            Button {} label: {
+                Text(favorite.displayName)
+                Text(favorite.nickname != nil ? "\(station.shortName) · No direct train" : "No direct train")
+                Image(systemName: "star")
+            }
+            .disabled(true)
+            .accessibilityIdentifier("menu-favorite-\(favorite.station.rawValue)")
+        }
+    }
+
     private func menuButton(_ option: DestinationOption) -> some View {
         Button {
             select(option.destination)
@@ -478,11 +530,13 @@ private struct DirectionControl: View {
     }
 }
 
-// MARK: - Horizontally paged board
+// MARK: - Horizontally swipeable board
 
-/// Native paged horizontal scroll view for the train cards: swiping left or right anywhere on
-/// the board slides between direction segments while native directional lock keeps vertical
-/// scrolling and button taps working cleanly.
+/// Renders ONLY the currently selected destination page in normal layout flow so it is always
+/// physically visible on-screen (never desynced on cold launch or origin changes) and off-screen
+/// pages never reserve blank height. Interactive horizontal swipes peek the adjacent page in a
+/// clipped overlay while a directionally-locked pan gesture keeps vertical scroll, pull-to-refresh,
+/// and button taps working cleanly.
 private struct BoardPager: View {
     let model: BoardModel
     let now: Date
@@ -491,68 +545,185 @@ private struct BoardPager: View {
     let selectDestination: (StationCode) -> Void
     let startLiveActivity: (Trip) -> Void
 
-    @State private var scrolledDestination: StationCode?
+    @State private var dragOffset: CGFloat = 0
+    @State private var pageWidth: CGFloat = 0
 
-    init(
-        model: BoardModel,
-        now: Date,
-        pages: [StationCode],
-        liveActivities: LiveActivityController,
-        selectDestination: @escaping (StationCode) -> Void,
-        startLiveActivity: @escaping (Trip) -> Void
-    ) {
-        self.model = model
-        self.now = now
-        self.pages = pages
-        self.liveActivities = liveActivities
-        self.selectDestination = selectDestination
-        self.startLiveActivity = startLiveActivity
-        _scrolledDestination = State(initialValue: model.trip.destination)
+    private var activeIndex: Int? {
+        pages.firstIndex(of: model.trip.destination)
+    }
+
+    private var previousDestination: StationCode? {
+        guard let index = activeIndex, index > 0 else { return nil }
+        return pages[index - 1]
+    }
+
+    private var nextDestination: StationCode? {
+        guard let index = activeIndex, index + 1 < pages.count else { return nil }
+        return pages[index + 1]
     }
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(pages, id: \.self) { destination in
-                    let isCurrent = destination == model.trip.destination
-                    let pageTrip = Trip.route(from: model.trip.origin, to: destination)
-                    BoardPageContent(
-                        model: model,
-                        destination: destination,
-                        trip: pageTrip,
-                        now: now,
-                        isCurrent: isCurrent,
-                        liveActivities: liveActivities,
-                        startLiveActivity: { startLiveActivity(pageTrip) }
-                    )
-                    .padding(.horizontal)
-                    .containerRelativeFrame(.horizontal)
-                    .id(destination)
-                    .accessibilityHidden(!isCurrent)
+        let width = max(pageWidth, 1)
+        let peeking: StationCode? = if dragOffset < 0 {
+            nextDestination
+        } else if dragOffset > 0 {
+            previousDestination
+        } else {
+            nil
+        }
+        let visualOffset = peeking != nil ? dragOffset : dragOffset * 0.25
+
+        pageView(for: model.trip.destination, isCurrent: true)
+            .offset(x: visualOffset)
+            .overlay(alignment: .top) {
+                if let peeking, dragOffset != 0 {
+                    let sign: CGFloat = dragOffset < 0 ? 1 : -1
+                    pageView(for: peeking, isCurrent: false)
+                        .offset(x: visualOffset + sign * width)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
                 }
             }
-            .scrollTargetLayout()
-        }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $scrolledDestination)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("train-board")
-        .onChange(of: model.trip.destination) { _, newDestination in
-            guard scrolledDestination != newDestination else { return }
-            withAnimation(.snappy) {
-                scrolledDestination = newDestination
+            .clipped()
+            .contentShape(Rectangle())
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+            .modifier(
+                HorizontalBoardSwipeModifier(
+                    onChanged: { translation in
+                        dragOffset = translation
+                    },
+                    onEnded: { translation, velocity in
+                        finishDrag(translation: translation, velocity: velocity)
+                    },
+                    onCancelled: {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            dragOffset = 0
+                        }
+                    }
+                )
+            )
+            .onChange(of: model.trip.origin) { _, _ in
+                dragOffset = 0
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("train-board")
+    }
+
+    private func pageView(for destination: StationCode, isCurrent: Bool) -> some View {
+        let pageTrip = Trip.route(from: model.trip.origin, to: destination)
+        return BoardPageContent(
+            model: model,
+            destination: destination,
+            trip: pageTrip,
+            now: now,
+            isCurrent: isCurrent,
+            liveActivities: liveActivities,
+            startLiveActivity: { startLiveActivity(pageTrip) }
+        )
+        .padding(.horizontal)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func finishDrag(translation: CGFloat, velocity: CGFloat) {
+        let width = max(pageWidth, 320)
+        let swipedLeft = translation < -width * 0.22 || velocity < -300
+        let swipedRight = translation > width * 0.22 || velocity > 300
+
+        if swipedLeft, let target = nextDestination {
+            let incomingStart = translation + width
+            selectDestination(target)
+            dragOffset = incomingStart
+            withAnimation(.snappy(duration: 0.25)) {
+                dragOffset = 0
+            }
+        } else if swipedRight, let target = previousDestination {
+            let incomingStart = translation - width
+            selectDestination(target)
+            dragOffset = incomingStart
+            withAnimation(.snappy(duration: 0.25)) {
+                dragOffset = 0
+            }
+        } else {
+            withAnimation(.snappy(duration: 0.22)) {
+                dragOffset = 0
             }
         }
-        .onChange(of: pages) { _, _ in
-            guard scrolledDestination != model.trip.destination else { return }
-            scrolledDestination = model.trip.destination
+    }
+}
+
+/// Attaches a directionally-locked horizontal pan gesture to the board so horizontal swipes page
+/// cleanly while vertical drags pass through immediately to the outer `ScrollView` / `.refreshable`
+/// and taps pass through to buttons inside the cards.
+private struct HorizontalBoardSwipeModifier: ViewModifier {
+    let onChanged: (CGFloat) -> Void
+    let onEnded: (CGFloat, CGFloat) -> Void
+    let onCancelled: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.gesture(
+                HorizontalBoardPanGesture(
+                    onChanged: onChanged,
+                    onEnded: onEnded,
+                    onCancelled: onCancelled
+                )
+            )
+        } else {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 20)
+                    .onChanged { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                        onChanged(value.translation.width)
+                    }
+                    .onEnded { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else {
+                            onCancelled()
+                            return
+                        }
+                        onEnded(value.translation.width, value.velocity.width)
+                    }
+            )
         }
-        .onChange(of: scrolledDestination) { _, newValue in
-            guard let destination = newValue,
-                  destination != model.trip.destination,
-                  pages.contains(destination) else { return }
-            selectDestination(destination)
+    }
+}
+
+@available(iOS 18.0, *)
+private struct HorizontalBoardPanGesture: UIGestureRecognizerRepresentable {
+    var onChanged: (CGFloat) -> Void
+    var onEnded: (CGFloat, CGFloat) -> Void
+    var onCancelled: () -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.delegate = context.coordinator
+        recognizer.maximumNumberOfTouches = 1
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let translation = recognizer.translation(in: recognizer.view).x
+        let velocity = recognizer.velocity(in: recognizer.view).x
+        switch recognizer.state {
+        case .began, .changed:
+            onChanged(translation)
+        case .ended:
+            onEnded(translation, velocity)
+        case .cancelled, .failed:
+            onCancelled()
+        default:
+            break
         }
     }
 }
@@ -649,7 +820,7 @@ private struct BoardPageContent: View {
     }
 
     /// Native redacted two-card placeholder matching `trainsLayout` height so loading → trains
-    /// fills in place without moving Favorites.
+    /// fills in place without moving cards.
     private var loadingLayout: some View {
         let hasLiveStrip = liveActivities.activeTrip != nil || liveActivities.errorMessage != nil
         return VStack(alignment: .leading, spacing: 12) {
@@ -657,6 +828,9 @@ private struct BoardPageContent: View {
                 LoadingTrainRow(prominence: .next, showSpinner: true)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Loading next train")
+                    .accessibilityIdentifier("loading-next-train")
                 Divider()
                 LiveActivityStrip(controller: liveActivities, trip: trip, start: startLiveActivity, recordsErrors: false)
                     .padding(.horizontal, 16)
@@ -666,15 +840,17 @@ private struct BoardPageContent: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("state-loading")
 
             LoadingTrainRow(prominence: .following, showSpinner: false)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading following train")
+                .accessibilityIdentifier("loading-following-train")
         }
-        .accessibilityElement(children: hasLiveStrip ? .contain : .ignore)
-        .accessibilityLabel("Loading trains")
-        .accessibilityIdentifier("state-loading")
     }
 }
 
@@ -750,28 +926,37 @@ private struct OfflineState: View {
     }
 }
 
-private struct OfflineBanner: View {
+/// In-place single-line failed-refresh notice that shares the exact `.footnote` slot as
+/// `FreshnessCaption` so a refresh failure never shifts the train cards.
+private struct OfflineStatusCaption: View {
     let age: TimeInterval
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(FeedbackCenter.self) private var feedback: FeedbackCenter?
 
     var body: some View {
-        Label("Can't update — showing data from \(Format.age(age)) ago", systemImage: "wifi.slash")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.orange, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("offline-banner")
-            .onAppear { feedback?.record("Can't update — showing old data") }
+        let message = "Can't update — showing data from \(Format.age(age)) ago"
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: "wifi.slash")
+                .font(.caption2.weight(.semibold))
+                .accessibilityHidden(true)
+            Text(message)
+                .font(.footnote.weight(.semibold))
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .minimumScaleFactor(0.8)
+                .truncationMode(.tail)
+        }
+        .foregroundStyle(.orange)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(message)
+        .accessibilityIdentifier("offline-banner")
+        .onAppear { feedback?.record("Can't update — showing old data") }
     }
 }
 
 /// Single-line feed freshness caption directly under the trip title. Keeps the same height across
-/// loading, fresh, stale, and offline states so the board and Favorites stay stationary while
-/// freshness remains visible at a glance without scrolling.
+/// loading, fresh, stale, and offline states so the board stays stationary while freshness remains
+/// visible at a glance without scrolling.
 private struct FreshnessCaption: View {
     let board: DepartureBoard?
     let now: Date

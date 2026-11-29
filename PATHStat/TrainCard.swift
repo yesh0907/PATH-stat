@@ -7,11 +7,22 @@ enum TrainCardProminence {
 
     var title: String { self == .next ? "Next train" : "Following train" }
     var identifier: String { self == .next ? "next-train" : "following-train" }
+
+    var headsignFont: Font {
+        self == .next ? .title2.bold() : .headline
+    }
+
+    var countdownFont: Font {
+        switch self {
+        case .next: .system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit()
+        case .following: .system(.title2, design: .rounded).weight(.semibold).monospacedDigit()
+        }
+    }
 }
 
-/// The train information rows of a card: color bars, eyebrow (plus any via qualifier), headsign,
-/// line, and countdown. Uses fixed single-line truncation at standard text sizes so card height
-/// never changes across trains or directions; wraps cleanly at accessibility Dynamic Type sizes.
+/// The train information rows of a card: color bars, full-width eyebrow (plus any via qualifier),
+/// headsign, line, and countdown. Uses fixed single-line rows so card height never changes across
+/// trains or directions at standard, XXXL, or accessibility Dynamic Type sizes.
 struct TrainInfo: View {
     let train: TrainArrival
     let now: Date
@@ -22,62 +33,101 @@ struct TrainInfo: View {
     var body: some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
         let detail = train.lineDetail
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
         HStack(spacing: 12) {
             LineColorBars(colors: train.lineColors)
-            layout {
-                VStack(alignment: .leading, spacing: 2) {
-                    eyebrow(secondary: detail.secondary, stacked: stacked)
+            VStack(alignment: .leading, spacing: 2) {
+                eyebrow(secondary: detail.secondary)
+                if stacked {
                     Text(train.displayHeadsign)
-                        .font(prominence == .next ? .title2.bold() : .headline)
-                        .lineLimit(stacked ? 3 : 1)
+                        .font(prominence.headsignFont)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                         .truncationMode(.tail)
-                    lineText(primary: detail.primary, stacked: stacked)
+                    lineText(primary: detail.primary, minScale: 0.65)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(Format.countdown(train.secondsRemaining(at: now)))
+                            .font(prominence.countdownFont)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Text("at \(Format.clock(train.arrival))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                    .padding(.top, 2)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(train.displayHeadsign)
+                            .font(prominence.headsignFont)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 8)
+                        Text(Format.countdown(train.secondsRemaining(at: now)))
+                            .font(prominence.countdownFont)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        lineText(primary: detail.primary, minScale: 0.75)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Text("at \(Format.clock(train.arrival))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
-                if !stacked { Spacer(minLength: 8) }
-                VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
-                    Text(Format.countdown(train.secondsRemaining(at: now)))
-                        .font(countdownFont)
-                        .lineLimit(1)
-                    Text("at \(Format.clock(train.arrival))")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .fixedSize(horizontal: !stacked, vertical: false)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Spans the full card width beside the line color bars so "VIA HOBOKEN" stays visible even
+    /// at XXXL and keeps the exact same 1-line height across directions at accessibility sizes.
     @ViewBuilder
-    private func eyebrow(secondary: String?, stacked: Bool) -> some View {
-        Group {
-            if let secondary {
-                Text("\(prominence.title) · \(secondary)")
-            } else {
+    private func eyebrow(secondary: String?) -> some View {
+        if let secondary {
+            HStack(spacing: 4) {
                 Text(prominence.title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .truncationMode(.tail)
+                Text("·")
+                    .layoutPriority(1)
+                Text(secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
             }
+            .font(.caption.weight(.semibold))
+            .textCase(.uppercase)
+            .foregroundStyle(.secondary)
+        } else {
+            Text(prominence.title)
+                .font(.caption.weight(.semibold))
+                .textCase(.uppercase)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
         }
-        .font(.caption.weight(.semibold))
-        .textCase(.uppercase)
-        .foregroundStyle(.secondary)
-        .lineLimit(stacked ? 2 : 1)
-        .truncationMode(.tail)
     }
 
     /// The route name, with "Delayed" appended in orange so a delayed train adds no extra line.
     @ViewBuilder
-    private func lineText(primary: String, stacked: Bool) -> some View {
+    private func lineText(primary: String, minScale: CGFloat) -> some View {
         if train.isDelayed {
-            // The line name truncates first; the delay state stays fully readable.
+            // The line name shrinks/truncates first; the delay state stays fully readable.
             HStack(spacing: 4) {
                 Text(primary)
-                    .lineLimit(stacked ? 3 : 1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(minScale)
                     .truncationMode(.tail)
                 Text("·")
                     .layoutPriority(1)
@@ -89,15 +139,9 @@ struct TrainInfo: View {
             }
         } else {
             Text(primary)
-                .lineLimit(stacked ? 3 : 1)
+                .lineLimit(1)
+                .minimumScaleFactor(minScale)
                 .truncationMode(.tail)
-        }
-    }
-
-    private var countdownFont: Font {
-        switch prominence {
-        case .next: .system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit()
-        case .following: .system(.title2, design: .rounded).weight(.semibold).monospacedDigit()
         }
     }
 }
@@ -121,9 +165,8 @@ struct TrainCard: View {
     }
 }
 
-/// Shown in the following-train slot when PATH reports only one upcoming train. Uses the same
-/// three-line typography stack and padding as `TrainCard(prominence: .following)` so switching
-/// between 1 and 2+ trains keeps Favorites stationary without any hidden reservation.
+/// Shown in the following-train slot when PATH reports only one upcoming train. Matches
+/// `TrainCard(prominence: .following)` typography and height without any hidden reservation.
 struct FollowingPlaceholderCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -138,18 +181,42 @@ struct FollowingPlaceholderCard: View {
                     .textCase(.uppercase)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Text("No following train listed")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(stacked ? 3 : 1)
-                    .truncationMode(.tail)
-                Text("Only one train in PATH's feed right now")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(stacked ? 3 : 1)
-                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.65)
+                if stacked {
+                    Text("No following train listed")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                    Text("Only one train in PATH's feed right now")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("No following train listed")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 8)
+                        Text("—")
+                            .font(TrainCardProminence.following.countdownFont)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .accessibilityHidden(true)
+                    }
+                    Text("Only one train in PATH's feed right now")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .truncationMode(.tail)
+                }
             }
-            Spacer(minLength: 0)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(12)
@@ -161,7 +228,7 @@ struct FollowingPlaceholderCard: View {
 }
 
 /// Native redacted placeholder row for the initial loading state, matching `TrainInfo`'s exact
-/// typography stack so loading → trains transitions in place without moving Favorites.
+/// row stack so loading → trains fills in place without moving cards.
 struct LoadingTrainRow: View {
     let prominence: TrainCardProminence
     let showSpinner: Bool
@@ -170,48 +237,79 @@ struct LoadingTrainRow: View {
 
     var body: some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
         HStack(spacing: 12) {
             LineColorBars(colors: [])
                 .opacity(0.35)
-            layout {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(prominence.title)
-                        .font(.caption.weight(.semibold))
-                        .textCase(.uppercase)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(prominence.title)
+                    .font(.caption.weight(.semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                if stacked {
                     Text("33rd Street")
-                        .font(prominence == .next ? .title2.bold() : .headline)
+                        .font(prominence.headsignFont)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                         .redacted(reason: .placeholder)
                     Text("Journal Square–33rd St")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                         .redacted(reason: .placeholder)
-                }
-                if !stacked { Spacer(minLength: 8) }
-                VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
-                    Text("5m")
-                        .font(prominence == .next
-                            ? .system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit()
-                            : .system(.title2, design: .rounded).weight(.semibold).monospacedDigit())
-                        .lineLimit(1)
-                        .redacted(reason: .placeholder)
-                    Text("at 8:42 PM")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .redacted(reason: .placeholder)
-                }
-                .opacity(showSpinner ? 0 : 1)
-                .fixedSize(horizontal: !stacked, vertical: false)
-                .overlay(alignment: stacked ? .leading : .center) {
-                    if showSpinner {
-                        ProgressView()
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("5m")
+                            .font(prominence.countdownFont)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .redacted(reason: .placeholder)
+                        Text("at 8:42 PM")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .redacted(reason: .placeholder)
+                    }
+                    .opacity(showSpinner ? 0 : 1)
+                    .overlay(alignment: .leading) {
+                        if showSpinner { ProgressView() }
+                    }
+                    .padding(.top, 2)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("33rd Street")
+                            .font(prominence.headsignFont)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .redacted(reason: .placeholder)
+                        Spacer(minLength: 8)
+                        Text("5m")
+                            .font(prominence.countdownFont)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .redacted(reason: .placeholder)
+                            .opacity(showSpinner ? 0 : 1)
+                            .overlay {
+                                if showSpinner { ProgressView() }
+                            }
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("Journal Square–33rd St")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .redacted(reason: .placeholder)
+                        Spacer(minLength: 8)
+                        Text("at 8:42 PM")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .redacted(reason: .placeholder)
+                            .opacity(showSpinner ? 0 : 1)
                     }
                 }
             }

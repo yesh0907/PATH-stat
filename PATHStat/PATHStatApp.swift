@@ -13,7 +13,8 @@ struct PATHStatApp: App {
                     location: environment.location,
                     widgetSync: environment.widgetSync,
                     liveActivities: environment.liveActivities,
-                    feedback: environment.feedback
+                    feedback: environment.feedback,
+                    completeLoad: environment.completeLoad
                 )
             case .widgetGallery(let state):
                 WidgetGalleryView(state: state)

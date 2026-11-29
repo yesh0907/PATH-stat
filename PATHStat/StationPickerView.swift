@@ -3,13 +3,11 @@ import PATHKit
 import SwiftUI
 
 /// Sheet listing every station, nearest first when location is known.
-/// Also lets the rider star or unstar any station as a favourite destination.
 struct StationPickerView: View {
     let current: StationCode
     let location: CLLocation?
     var favorites: [FavoriteStation] = []
     let select: (StationCode) -> Void
-    var toggleFavorite: ((StationCode) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -48,73 +46,41 @@ struct StationPickerView: View {
         NavigationStack {
             List(rows) { row in
                 let fav = favorite(for: row.station.code)
-                let isFavorite = fav != nil
-                HStack(spacing: 12) {
-                    Button {
-                        select(row.station.code)
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                    Text(row.station.name).foregroundStyle(.primary)
-                                    if let nickname = fav?.nickname {
-                                        Text(nickname)
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(.secondary)
-                                    }
+                Button {
+                    select(row.station.code)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(row.station.name).foregroundStyle(.primary)
+                                if let nickname = fav?.nickname {
+                                    Text(nickname)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
                                 }
-                                LineDots(lines: row.station.lines)
                             }
-                            Spacer(minLength: 8)
-                            if let distance = row.distance {
-                                Text(Format.distance(distance))
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            if row.station.code == current {
-                                Image(systemName: "checkmark")
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(Color.accentColor)
-                            }
+                            LineDots(lines: row.station.lines)
                         }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(label(for: row, favorite: fav))
-                    .accessibilityAddTraits(row.station.code == current ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("station-\(row.station.code.rawValue)")
-
-                    if let toggleFavorite {
-                        Button {
-                            toggleFavorite(row.station.code)
-                        } label: {
-                            Image(systemName: isFavorite ? "star.fill" : "star")
-                                .font(.body)
-                                .foregroundStyle(isFavorite ? Color.yellow : Color.secondary)
-                                .frame(minWidth: 32, minHeight: 32)
-                                .contentShape(Rectangle())
+                        Spacer(minLength: 8)
+                        if let distance = row.distance {
+                            Text(Format.distance(distance))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(isFavorite
-                            ? "Remove \(row.station.shortName) from Favorites"
-                            : "Add \(row.station.shortName) to Favorites")
-                        .accessibilityIdentifier("station-favorite-\(row.station.code.rawValue)")
+                        if row.station.code == current {
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
                     }
+                    .contentShape(Rectangle())
                 }
-                .contextMenu {
-                    if let toggleFavorite {
-                        Button {
-                            toggleFavorite(row.station.code)
-                        } label: {
-                            Label(
-                                isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                                systemImage: isFavorite ? "star.slash" : "star"
-                            )
-                        }
-                    }
-                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label(for: row, favorite: fav))
+                .accessibilityAddTraits(row.station.code == current ? [.isButton, .isSelected] : .isButton)
+                .accessibilityIdentifier("station-\(row.station.code.rawValue)")
             }
             .overlay {
                 if rows.isEmpty {
