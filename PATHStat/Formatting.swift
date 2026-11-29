@@ -16,7 +16,7 @@ enum Format {
     static func spokenCountdown(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded(.down))
         guard total > 0 else { return "now" }
-        return "in " + Duration.seconds(total).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+        return "in " + Duration.seconds(total).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
     }
 
     /// "8:42 PM".

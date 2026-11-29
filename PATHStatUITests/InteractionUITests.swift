@@ -46,6 +46,28 @@ final class InteractionUITests: PATHStatUITestCase {
     }
 
     @MainActor
+    func testDirectionControlSwipesBackIntoMoreSelection() {
+        let app = launch(scenario: "trains", location: "40.7190,-74.0430")
+        let control = element(app, "direction-control")
+        let more = element(app, "more-destinations")
+        XCTAssertTrue(control.waitForExistence(timeout: timeout))
+        XCTAssertTrue(more.exists)
+
+        more.tap()
+        let hoboken = element(app, "menu-destination-HOB")
+        XCTAssertTrue(hoboken.waitForExistence(timeout: timeout))
+        hoboken.tap()
+        wait(for: more, "label CONTAINS 'selected Hoboken'")
+
+        control.swipeRight()
+        wait(for: element(app, "destination-WTC"), "isSelected == true")
+
+        control.swipeLeft()
+        wait(for: more, "label CONTAINS 'selected Hoboken'")
+        XCTAssertFalse(element(app, "destination-WTC").isSelected)
+    }
+
+    @MainActor
     func testFavoriteSwitchesTrip() {
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
         let header = element(app, "station-header")
