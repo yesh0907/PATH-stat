@@ -253,9 +253,10 @@ private struct DirectionControl: View {
         .padding(4)
         .background(Color(.tertiarySystemFill), in: Capsule())
         .animation(.snappy, value: selected)
-        // Horizontal swipes switch between the visible destinations; the minimum distance keeps
-        // taps and the More menu working.
-        .simultaneousGesture(
+        // Horizontal swipes switch between the visible destinations. The drag is high-priority:
+        // it wins only after crossing the minimum distance, while plain taps still reach the
+        // segment buttons and More menu.
+        .highPriorityGesture(
             DragGesture(minimumDistance: 12).onEnded { value in
                 let dx = value.translation.width
                 guard abs(dx) > abs(value.translation.height) * 1.5 else { return }
