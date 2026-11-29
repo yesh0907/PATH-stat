@@ -8,6 +8,17 @@ struct FavoritesSection: View {
     let select: (Trip) -> Void
     let remove: (Trip) -> Void
     var startLiveActivity: ((Trip) -> Void)?
+    var stationPresets: [StationPreset] = []
+    /// The destination a new preset would save.
+    var destination: StationCode = .thirtyThirdStreet
+    var isReachable: (StationPreset) -> Bool = { _ in true }
+    var presetMessage: String?
+    var selectPreset: (StationPreset) -> Void = { _ in }
+    var savePreset: (String) -> Void = { _ in }
+    var removePreset: (StationPreset) -> Void = { _ in }
+
+    @State private var showingSavePreset = false
+    @State private var newPresetName = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -27,9 +38,91 @@ struct FavoritesSection: View {
                 }
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
+            presetsArea
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("favorites-section")
+    }
+
+    // MARK: Station presets
+
+    /// Named destination stations, applied to the station being viewed.
+    private var presetsArea: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Station presets")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.top, 8)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                ForEach(stationPresets) { preset in
+                    presetRow(preset)
+                    Divider().padding(.leading, 16)
+                }
+                Button {
+                    newPresetName = ""
+                    showingSavePreset = true
+                } label: {
+                    Label("Save \(StationCatalog.station(destination).shortName) as preset…", systemImage: "plus.circle")
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityIdentifier("station-preset-add")
+            }
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            if let presetMessage {
+                Text(presetMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("station-preset-message")
+            }
+        }
+        .alert("Save station preset", isPresented: $showingSavePreset) {
+            TextField("Name, e.g. Work", text: $newPresetName)
+                .accessibilityIdentifier("station-preset-name-field")
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { savePreset(newPresetName) }
+        } message: {
+            Text("Saves \(StationCatalog.station(destination).name) so one tap uses it from the station you're viewing.")
+        }
+    }
+
+    private func presetRow(_ preset: StationPreset) -> some View {
+        let reachable = isReachable(preset)
+        let station = StationCatalog.station(preset.destination)
+        return Button { selectPreset(preset) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "mappin.circle.fill")
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(preset.name).foregroundStyle(.primary)
+                    Text(reachable ? station.shortName : "\(station.shortName) · No direct service from here")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+            }
+            .opacity(reachable ? 1 : 0.55)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(role: .destructive) { removePreset(preset) } label: {
+                Label("Remove Preset", systemImage: "trash")
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(preset.name), \(station.name)" + (reachable ? "" : ", no direct service from here"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Remove Preset") { removePreset(preset) }
+        .accessibilityIdentifier("station-preset-\(preset.id)")
     }
 
     private func row(_ trip: Trip) -> some View {

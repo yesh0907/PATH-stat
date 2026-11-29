@@ -16,8 +16,11 @@ mode (the default, raw value `nearest`) uses it when it can't get a fix, and the
 doesn't request a fix). The direction control's two
 quick picks come from `TripPlanner.quickDestinations` (at Grove: 33rd St + WTC; elsewhere
 Grove St + one more); the board height is fixed — hidden skeleton behind loading/no-trains/
-offline, invisible placeholder rows in the trains layout — so switching direction never moves
-the Favorites section.
+offline, invisible placeholder rows in the trains layout, and an invisible same-height empty
+Later box — so switching direction never moves the Favorites section. Named station presets
+(`Work = 23rd St` by default) are destination-only shortcuts stored separately from route
+favorites: tapping one uses the current station as origin when one line serves it, and otherwise
+reports that direct service is unavailable.
 
 ## Verified commands
 
@@ -58,8 +61,8 @@ The app has deterministic modes for UI tests, previews and screenshots (`PATHSta
 throwaway `TripStore` suite and fixed location state; it never creates `CLLocationManager`.
 `offlineWithData` starts from a 3-minute-old `initialSnapshot` and every fetch fails, so the
 `offline-banner` appears after the first refresh. `singleTrain` is `trains` with one run per
-line, so Grove St → WTC has exactly one train and the `following-train-placeholder` /
-`later-trains-placeholder` messages show. UI coverage also includes switching trips from
+line, so Grove St → WTC has exactly one train and the `following-train-placeholder` message
+shows while the empty Later box is invisible but still reserves its height. UI coverage also includes switching trips from
 a favorite. `scheduleFallback` shows Grove St → WTC with an empty realtime board and a
 sample timetable; `noTrains` still has no timetable.
 `-WidgetGallery <live|due|stale|offline|unavailable|noTrains>` instead shows every widget family
@@ -81,9 +84,10 @@ end. Background refresh (`BackgroundRefresh`) is live-only: any scenario/gallery
 disables it.
 UI tests find elements by accessibility identifier (`station-header`, `direction-control`
 (the three-segment direction control: quick picks `destination-<CODE>` plus the
-`more-destinations` menu), `favorite-<FROM>-<TO>`, `station-<CODE>`, `next-train`, `next-train-scheduled`,
-`following-train`, `following-train-placeholder`, `later-trains`, `later-trains-placeholder`,
-`offline-banner`, `state-loading`,
+`more-destinations` menu), `favorite-<FROM>-<TO>`, `station-preset-<name-lowercased>`,
+`station-preset-add`, `station-preset-message`, `station-preset-name-field`, `station-<CODE>`,
+`next-train`, `next-train-scheduled`, `following-train`, `following-train-placeholder`,
+`later-trains`, `offline-banner`, `state-loading`,
 `live-activity-button` (start / "Switch to this trip"), `live-activity-status`,
 `live-activity-stop`, `live-activity-error`, `live-activity-disabled`, `live-activity-settings`, ...);
 keep identifiers stable when editing views.

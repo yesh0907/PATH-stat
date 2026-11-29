@@ -92,6 +92,76 @@ final class InteractionUITests: PATHStatUITestCase {
         wait(for: header, "label CONTAINS 'Hoboken'")
     }
 
+    // MARK: Station presets
+
+    @MainActor
+    func testWorkPresetUsesCurrentStationAsOrigin() {
+        let app = launch(scenario: "trains", location: "40.7190,-74.0430")
+        let work = element(app, "station-preset-work")
+        XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
+        scroll(app, until: work, direction: .up)
+        XCTAssertFalse(work.label.contains("no direct service"), work.label)
+        attachScreenshot(app, "station-presets")
+        work.tap()
+        scroll(app, until: element(app, "more-destinations"), direction: .down)
+        wait(for: element(app, "more-destinations"), "label CONTAINS 'selected 23rd'")
+        XCTAssertTrue(element(app, "station-header").label.contains("Grove Street"))
+        XCTAssertTrue(element(app, "favorite-GRV-33S").exists, "route favorites are kept")
+    }
+
+    @MainActor
+    func testPresetWithoutDirectServiceShowsMessageAndKeepsTrip() {
+        let app = launch(scenario: "trains")
+        let header = element(app, "station-header")
+        XCTAssertTrue(header.waitForExistence(timeout: timeout))
+        header.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: timeout))
+        search.tap()
+        search.typeText("Newark")
+        let newark = element(app, "station-NWK")
+        XCTAssertTrue(newark.waitForExistence(timeout: timeout))
+        newark.tap()
+        wait(for: header, "label CONTAINS 'Newark'")
+
+        let work = element(app, "station-preset-work")
+        scroll(app, until: work, direction: .up)
+        XCTAssertTrue(work.label.contains("no direct service"), work.label)
+        work.tap()
+        let message = element(app, "station-preset-message")
+        XCTAssertTrue(message.waitForExistence(timeout: timeout))
+        XCTAssertEqual(message.label, "No direct service from Newark to 23rd St")
+        attachScreenshot(app, "station-preset-unavailable")
+        scroll(app, until: header, direction: .down)
+        XCTAssertTrue(header.label.contains("Newark"))
+    }
+
+    @MainActor
+    func testSaveAndRemoveStationPreset() {
+        let app = launch(scenario: "trains", location: "40.7190,-74.0430")
+        XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
+        element(app, "destination-WTC").tap()
+        wait(for: element(app, "destination-WTC"), "isSelected == true")
+
+        let add = element(app, "station-preset-add")
+        scroll(app, until: add, direction: .up)
+        add.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: timeout))
+        field.typeText("Gym")
+        app.alerts.buttons["Save"].tap()
+
+        let gym = element(app, "station-preset-gym")
+        XCTAssertTrue(gym.waitForExistence(timeout: timeout))
+        XCTAssertTrue(gym.label.hasPrefix("Gym"), gym.label)
+        attachScreenshot(app, "station-preset-saved")
+
+        gym.press(forDuration: 1.5)
+        app.buttons["Remove Preset"].tap()
+        wait(for: gym, "exists == false")
+        XCTAssertTrue(element(app, "station-preset-work").exists)
+    }
+
     // MARK: Live Activity (in-memory stub backend in scenario mode)
 
     @MainActor

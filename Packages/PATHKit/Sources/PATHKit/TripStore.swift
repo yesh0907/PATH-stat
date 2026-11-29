@@ -9,6 +9,7 @@ public struct TripStore: Sendable {
     public let suiteName: String?
 
     static let favoritesKey = "PATHStat.favorites"
+    static let stationPresetsKey = "PATHStat.stationPresets"
     static let lastTripKey = "PATHStat.lastTrip"
     static let lastNearestStationKey = "PATHStat.lastNearestStation"
 
@@ -49,6 +50,13 @@ public struct TripStore: Sendable {
     public var favorites: [Trip] {
         get { decode([Trip].self, Self.favoritesKey) ?? Trip.presets }
         nonmutating set { encode(newValue, Self.favoritesKey) }
+    }
+
+    /// Named destination stations, independent of `favorites`; `StationPreset.defaults`
+    /// (`Work = 23rd St`) until a list has been saved (an empty list stays empty).
+    public var stationPresets: [StationPreset] {
+        get { decode([StationPreset].self, Self.stationPresetsKey) ?? StationPreset.defaults }
+        nonmutating set { encode(newValue, Self.stationPresetsKey) }
     }
 
     public var lastTrip: Trip? {

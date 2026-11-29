@@ -16,6 +16,10 @@ public final class BoardModel {
     /// When the current `snapshot` was fetched.
     public private(set) var lastFetchAt: Date?
     public private(set) var favorites: [Trip]
+    public private(set) var stationPresets: [StationPreset]
+    /// Set when a station preset can't be applied from the current origin; cleared by the
+    /// next trip change.
+    public private(set) var presetMessage: String?
 
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private let store: TripStore
@@ -39,6 +43,7 @@ public final class BoardModel {
         self.store = store
         self.fetch = fetch
         favorites = store.favorites
+        stationPresets = store.stationPresets
         trip = TripPlanner.defaultTrip(location: nil, lastTrip: store.lastTrip)
         snapshot = initialSnapshot
         lastFetchAt = initialSnapshot?.fetchedAt
@@ -116,6 +121,7 @@ public final class BoardModel {
     /// selections never touch the stored last trip.
     public func select(_ trip: Trip, manual: Bool) {
         self.trip = trip
+        presetMessage = nil
         if manual {
             hasManualSelection = true
             store.lastTrip = trip
@@ -186,5 +192,52 @@ public final class BoardModel {
     public func removeFavorite(_ trip: Trip) {
         favorites.removeAll { $0.sameRoute(as: trip) }
         store.favorites = favorites
+    }
+}
+
+// MARK: - Station presets
+
+extension BoardModel {
+    /// Whether `preset` has direct service from the current origin.
+    public func isReachable(_ preset: StationPreset) -> Bool {
+        preset.isReachable(from: trip.origin)
+    }
+
+    /// "No direct service from Hoboken to 23rd St".
+    public func unavailableMessage(for preset: StationPreset) -> String {
+        let from = StationCatalog.station(trip.origin).shortName
+        let to = StationCatalog.station(preset.destination).shortName
+        return "No direct service from \(from) to \(to)"
+    }
+
+    /// Rides from the current origin to the preset's station when one line serves it (keeping a
+    /// named route favourite for the route). Otherwise leaves the trip alone and sets
+    /// `presetMessage`; transfers are never invented.
+    public func selectStationPreset(_ preset: StationPreset) {
+        guard isReachable(preset) else {
+            presetMessage = unavailableMessage(for: preset)
+            return
+        }
+        select(namedRoute(from: trip.origin, to: preset.destination), manual: true)
+    }
+
+    /// Saves the current destination under `name`, replacing a preset with the same name
+    /// (case-insensitive). Returns false for a blank name.
+    @discardableResult
+    public func saveStationPreset(named name: String) -> Bool {
+        guard let name = StationPreset.sanitized(name) else { return false }
+        let preset = StationPreset(name: name, destination: trip.destination)
+        if let index = stationPresets.firstIndex(where: { $0.id == preset.id }) {
+            stationPresets[index] = preset
+        } else {
+            stationPresets.append(preset)
+        }
+        store.stationPresets = stationPresets
+        return true
+    }
+
+    public func removeStationPreset(_ preset: StationPreset) {
+        stationPresets.removeAll { $0.id == preset.id }
+        store.stationPresets = stationPresets
     }
 }
