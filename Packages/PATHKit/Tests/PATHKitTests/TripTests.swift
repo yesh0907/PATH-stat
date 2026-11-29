@@ -352,22 +352,22 @@ struct TripStoreTests {
         try body(TripStore(suiteName: suite))
     }
 
-    @Test func favoritesDefaultToPresets() {
+    @Test func favoritesDefaultToHomeAndWork() {
         withStore { store in
-            #expect(store.favorites == Trip.presets)
+            #expect(store.favoriteStations == FavoriteStation.defaults)
             #expect(store.lastTrip == nil)
         }
     }
 
     @Test func favoritesPersist() {
         withStore { store in
-            let custom = Trip(origin: .hoboken, destination: .worldTradeCenter, name: "Hoboken run")
-            store.favorites = [.goingHome, custom]
-            #expect(store.favorites == [.goingHome, custom])
+            let custom = FavoriteStation(station: .worldTradeCenter, nickname: "Downtown")
+            store.favoriteStations = [.home, custom]
+            #expect(store.favoriteStations == [.home, custom])
             // A second store on the same suite sees the same data.
-            #expect(TripStore(suiteName: store.suiteName).favorites == [.goingHome, custom])
-            store.favorites = []
-            #expect(store.favorites.isEmpty)
+            #expect(TripStore(suiteName: store.suiteName).favoriteStations == [.home, custom])
+            store.favoriteStations = []
+            #expect(store.favoriteStations.isEmpty)
         }
     }
 

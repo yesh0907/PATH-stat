@@ -1,15 +1,16 @@
 import Foundation
 
-/// Persists favourite trips and the last trip in `UserDefaults` as JSON.
+/// Persists favourite destination stations and the last trip in `UserDefaults` as JSON.
 ///
-/// `suiteName` is the hook for sharing with a widget via an App Group later; nil uses
+/// `suiteName` is the hook for sharing with a widget via an App Group; nil uses
 /// `UserDefaults.standard`. The defaults object is resolved per access so the store stays a
 /// plain `Sendable` value.
 public struct TripStore: Sendable {
     public let suiteName: String?
 
-    static let favoritesKey = "PATHStat.favorites"
-    static let stationPresetsKey = "PATHStat.stationPresets"
+    static let favoriteStationsKey = "PATHStat.favoriteStations"
+    static let legacyFavoritesKey = "PATHStat.favorites"
+    static let legacyStationPresetsKey = "PATHStat.stationPresets"
     static let lastTripKey = "PATHStat.lastTrip"
     static let lastNearestStationKey = "PATHStat.lastNearestStation"
 
@@ -28,35 +29,65 @@ public struct TripStore: Sendable {
         return TripStore(suiteName: hasGroup ? appGroupSuite : nil)
     }
 
-    /// One-time copy of favourites and the last trip from `legacy` (e.g. the pre-App Group
-    /// standard defaults). Runs only while this store has never saved favourites; it then
-    /// writes favourites (the legacy list, or the presets), so later calls do nothing.
-    /// Never overwrites an existing last trip, and does nothing when both use the same suite.
+    /// One-time migration from `legacy` (e.g. the pre-App Group standard defaults) and from
+    /// legacy route-favourite / station-preset keys.
+    ///
+    /// - If this store already has `favoriteStationsKey`, does nothing.
+    /// - If this store already has legacy keys of its own, migrates them in place.
+    /// - Else if `legacy` uses a different suite, copies `legacy.favoriteStations` (migrating
+    ///   `legacy`'s legacy keys if needed) and `legacy.lastTrip` (when this store has none).
+    /// - Writes `favoriteStations` so later calls are no-ops.
     public func migrateIfNeeded(from legacy: TripStore) {
-        guard legacy.suiteName != suiteName, !hasSavedFavorites else { return }
-        favorites = legacy.favorites
+        guard !hasSavedFavoriteStations else { return }
+        if hasLegacyFavorites {
+            favoriteStations = migratedLegacyFavorites()
+            return
+        }
+        guard legacy.suiteName != suiteName else { return }
+        favoriteStations = legacy.favoriteStations
         if lastTrip == nil, let legacyLast = legacy.lastTrip {
             lastTrip = legacyLast
         }
     }
 
-    var hasSavedFavorites: Bool { defaults.object(forKey: Self.favoritesKey) != nil }
+    /// Migrates legacy route-favourite / station-preset keys in this suite in place when
+    /// `favoriteStationsKey` has not been written yet. Safe to call repeatedly.
+    public func migrateLegacyInPlaceIfNeeded() {
+        guard !hasSavedFavoriteStations, hasLegacyFavorites else { return }
+        favoriteStations = migratedLegacyFavorites()
+    }
+
+    var hasSavedFavoriteStations: Bool { defaults.object(forKey: Self.favoriteStationsKey) != nil }
+
+    var hasLegacyFavorites: Bool {
+        defaults.object(forKey: Self.legacyFavoritesKey) != nil
+            || defaults.object(forKey: Self.legacyStationPresetsKey) != nil
+    }
 
     private var defaults: UserDefaults {
         suiteName.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
 
-    /// Saved trips; `Trip.presets` until something has been saved (an empty list stays empty).
-    public var favorites: [Trip] {
-        get { decode([Trip].self, Self.favoritesKey) ?? Trip.presets }
-        nonmutating set { encode(newValue, Self.favoritesKey) }
+    /// Saved destination stations. Falls back to migrating any legacy route favourites /
+    /// station presets when present, otherwise `FavoriteStation.defaults` (`Home` = Grove St,
+    /// `Work` = 23rd St). An intentionally saved empty list stays empty.
+    public var favoriteStations: [FavoriteStation] {
+        get {
+            if let saved = decode([FavoriteStation].self, Self.favoriteStationsKey) {
+                return saved
+            }
+            if hasLegacyFavorites {
+                return migratedLegacyFavorites()
+            }
+            return FavoriteStation.defaults
+        }
+        nonmutating set { encode(newValue, Self.favoriteStationsKey) }
     }
 
-    /// Named destination stations, independent of `favorites`; `StationPreset.defaults`
-    /// (`Work = 23rd St`) until a list has been saved (an empty list stays empty).
-    public var stationPresets: [StationPreset] {
-        get { decode([StationPreset].self, Self.stationPresetsKey) ?? StationPreset.defaults }
-        nonmutating set { encode(newValue, Self.stationPresetsKey) }
+    private func migratedLegacyFavorites() -> [FavoriteStation] {
+        let trips = decode([Trip].self, Self.legacyFavoritesKey)
+        let presets = decode([FavoriteStation.LegacyStationPreset].self, Self.legacyStationPresetsKey)
+        return FavoriteStation.migrate(legacyTrips: trips, legacyPresets: presets)
     }
 
     public var lastTrip: Trip? {
