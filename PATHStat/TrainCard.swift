@@ -5,8 +5,8 @@ extension TrainArrival {
     /// A plausible train for placeholders and the fixed-height board skeleton.
     static func dummy(now: Date) -> TrainArrival {
         TrainArrival(
-            station: .groveStreet, direction: .toNY, target: .thirtyThirdStreet, headsign: "33rd Street",
-            line: .journalSquare33rd, lineColors: ["FF9900"], arrival: now.addingTimeInterval(300),
+            station: .groveStreet, direction: .toNY, target: .journalSquare, headsign: "Journal Square via Hoboken",
+            line: .journalSquare33rdViaHoboken, lineColors: ["4D92FB", "FF9900"], arrival: now.addingTimeInterval(300),
             arrivalTimeMessage: "", lastUpdated: now
         )
     }
@@ -64,14 +64,13 @@ struct TrainInfo: View {
                         .font(.caption.weight(.semibold))
                         .textCase(.uppercase)
                         .foregroundStyle(.secondary)
-                    Text(train.headsign.isEmpty ? "PATH train" : train.headsign)
+                    Text(train.displayHeadsign)
                         .font(prominence == .next ? .title2.bold() : .headline)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                         .minimumScaleFactor(0.8)
                     lineText
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
                 if !stacked { Spacer(minLength: 8) }
                 VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
@@ -87,25 +86,35 @@ struct TrainInfo: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The line name, with "Delayed" appended in orange so a delayed train adds no row.
+    /// The route detail, with "Delayed" appended in orange so a delayed train adds no row.
+    /// A routing qualifier such as "via Hoboken" gets its own line instead of squeezing the headsign.
     @ViewBuilder
     private var lineText: some View {
-        if train.isDelayed {
-            // The line name truncates first; the delay state stays fully readable.
-            HStack(spacing: 4) {
-                Text(train.lineName)
-                    .lineLimit(1)
+        let detail = train.lineDetail
+        VStack(alignment: .leading, spacing: 0) {
+            if train.isDelayed {
+                // The line name truncates first; the delay state stays fully readable.
+                HStack(spacing: 4) {
+                    Text(detail.primary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                        .truncationMode(.tail)
+                    Text("·")
+                        .layoutPriority(1)
+                    Text("Delayed")
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(2)
+                }
+            } else {
+                Text(detail.primary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                     .truncationMode(.tail)
-                Text("·")
-                    .layoutPriority(1)
-                Text("Delayed")
-                    .foregroundStyle(.orange)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(2)
             }
-        } else {
-            Text(train.lineName)
+            if let secondary = detail.secondary {
+                Text(secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+            }
         }
     }
 

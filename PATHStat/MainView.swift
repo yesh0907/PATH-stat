@@ -72,7 +72,14 @@ struct MainView: View {
                     current: model.trip,
                     select: { model.select($0, manual: true) },
                     remove: model.removeFavorite,
-                    startLiveActivity: startLiveActivity
+                    startLiveActivity: startLiveActivity,
+                    stationPresets: model.stationPresets,
+                    destination: model.trip.destination,
+                    isReachable: model.isReachable,
+                    presetMessage: model.presetMessage,
+                    selectPreset: model.selectStationPreset,
+                    savePreset: { _ = model.saveStationPreset(named: $0) },
+                    removePreset: model.removeStationPreset
                 )
             }
             .padding()
@@ -519,7 +526,8 @@ private struct BoardContent: View {
     }
 
     /// Always exactly two row slots; missing rows are invisible same-size placeholders so the
-    /// box — and everything below it — never moves. Empty feed: a message across the box.
+    /// box — and everything below it — never moves. With no later trains the whole box is
+    /// invisible (and hidden from accessibility) but keeps its height.
     private func laterBox(_ later: [TrainArrival], skeleton: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Later")
@@ -544,17 +552,10 @@ private struct BoardContent: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            if later.isEmpty, !skeleton {
-                Text("No later trains in the feed yet")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 20)
-                    .accessibilityIdentifier("later-trains-placeholder")
-            }
-        }
+        .opacity(later.isEmpty ? 0 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(skeleton ? "skeleton-later-trains" : "later-trains")
+        .accessibilityHidden(later.isEmpty)
     }
 }
 

@@ -84,7 +84,10 @@ final class LayoutUITests: PATHStatUITestCase {
         // Grove St → WTC is only the Newark–WTC line: exactly one train in the feed.
         XCTAssertTrue(element(app, "next-train").exists)
         XCTAssertTrue(element(app, "following-train-placeholder").waitForExistence(timeout: timeout))
-        XCTAssertTrue(element(app, "later-trains-placeholder").exists)
+        // The empty Later card is invisible, not removed: Favorites stays put (checked below).
+        XCTAssertFalse(element(app, "later-trains").exists)
+        XCTAssertFalse(element(app, "later-trains-placeholder").exists)
+        XCTAssertFalse(app.staticTexts["No later trains in the feed yet"].exists)
         XCTAssertFalse(element(app, "following-train").exists)
         XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'later-train-'")).count, 0)
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "following-train").count, 0)
