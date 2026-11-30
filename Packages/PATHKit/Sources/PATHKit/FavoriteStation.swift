@@ -24,7 +24,14 @@ public struct FavoriteStation: Codable, Hashable, Sendable, Identifiable {
         self.nickname = nickname.flatMap(Self.sanitized)
     }
 
-    public var id: String { station.rawValue }
+    /// Unique identifier for a favourite entry. Distinct nicknames for the same station (for
+    /// example, migrated legacy presets) keep distinct IDs so none are collapsed or lost.
+    public var id: String {
+        if let nickname {
+            return "\(station.rawValue):\(nickname.lowercased())"
+        }
+        return station.rawValue
+    }
 
     /// The nickname when set, otherwise the station's short name ("Grove St", "23rd St").
     public var displayName: String {
@@ -60,22 +67,43 @@ public struct FavoriteStation: Codable, Hashable, Sendable, Identifiable {
         let destination: StationCode
     }
 
-    /// Converts legacy route favourites (`[Trip]`) and legacy station presets into a single
-    /// deduplicated list of station favourites. Preserves every nickname (explicit station presets
-    /// take precedence when both name the same station; later entries fill in a missing nickname).
-    static func migrate(legacyTrips: [Trip]?, legacyPresets: [LegacyStationPreset]?) -> [FavoriteStation] {
+    /// Converts legacy route favourites (`[Trip]`) and legacy station presets into station
+    /// favourites without dropping any distinct saved nickname.
+    ///
+    /// - Explicit `legacyPresets` keep their order and every distinct saved name (two presets for
+    ///   the same station with different names both survive).
+    /// - `legacyTrips` merge in by destination: the built-in `Trip.goingHome` route maps to the
+    ///   seeded `Home` (Grove St) favourite rather than inheriting the route title "Going home",
+    ///   while custom named routes keep their nicknames (adding a distinct entry if the station
+    ///   already has a different nickname, or naming an unnamed entry).
+    /// - When `seedHomeIfMissing` is true and non-empty legacy data contains no Grove St
+    ///   favourite (e.g., custom legacy routes omitting Grove St), `FavoriteStation.home` is
+    ///   seeded at the front.
+    static func migrate(
+        legacyTrips: [Trip]?,
+        legacyPresets: [LegacyStationPreset]?,
+        seedHomeIfMissing: Bool = true
+    ) -> [FavoriteStation] {
         var result: [FavoriteStation] = []
-        var indexByStation: [StationCode: Int] = [:]
 
         func merge(station: StationCode, rawNickname: String?) {
             let clean = rawNickname.flatMap(Self.sanitized)
-            if let existingIndex = indexByStation[station] {
-                if result[existingIndex].nickname == nil, let clean {
-                    result[existingIndex].nickname = clean
+            if let clean {
+                if result.contains(where: {
+                    $0.station == station
+                        && $0.nickname?.caseInsensitiveCompare(clean) == .orderedSame
+                }) {
+                    return
                 }
-            } else {
-                indexByStation[station] = result.count
+                if let unnamedIndex = result.firstIndex(where: { $0.station == station && $0.nickname == nil }) {
+                    result[unnamedIndex].nickname = clean
+                    return
+                }
                 result.append(FavoriteStation(station: station, nickname: clean))
+            } else {
+                if !result.contains(where: { $0.station == station }) {
+                    result.append(FavoriteStation(station: station, nickname: nil))
+                }
             }
         }
 
@@ -84,10 +112,21 @@ public struct FavoriteStation: Codable, Hashable, Sendable, Identifiable {
                 merge(station: preset.destination, rawNickname: preset.name)
             }
         }
+
+        var sawBuiltInGoingHome = false
         if let legacyTrips {
             for trip in legacyTrips {
+                if trip == .goingHome {
+                    sawBuiltInGoingHome = true
+                    continue
+                }
                 merge(station: trip.destination, rawNickname: trip.name)
             }
+        }
+
+        let hasGrove = result.contains { $0.station == .groveStreet }
+        if !hasGrove && (sawBuiltInGoingHome || (seedHomeIfMissing && !result.isEmpty)) {
+            result.insert(.home, at: 0)
         }
         return result
     }

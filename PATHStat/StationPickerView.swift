@@ -30,8 +30,8 @@ struct StationPickerView: View {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return ordered }
         return ordered.filter { row in
-            let nickname = favorite(for: row.station.code)?.nickname
-            let candidates = [row.station.name, row.station.shortName, row.station.code.rawValue, nickname].compactMap { $0 }
+            let nicknames = favorites.filter { $0.station == row.station.code }.compactMap(\.nickname)
+            let candidates = [row.station.name, row.station.shortName, row.station.code.rawValue] + nicknames
             return candidates.contains {
                 $0.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
             }

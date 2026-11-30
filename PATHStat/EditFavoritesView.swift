@@ -6,8 +6,8 @@ import SwiftUI
 struct EditFavoritesView: View {
     let favorites: [FavoriteStation]
     let add: (StationCode) -> Void
-    let rename: (StationCode, String) -> Void
-    let remove: (StationCode) -> Void
+    let rename: (FavoriteStation, String) -> Void
+    let remove: (FavoriteStation) -> Void
     let move: (IndexSet, Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -33,7 +33,7 @@ struct EditFavoritesView: View {
                         }
                         .onDelete { offsets in
                             for index in offsets.sorted(by: >) {
-                                remove(favorites[index].station)
+                                remove(favorites[index])
                             }
                         }
                         .onMove(perform: move)
@@ -98,7 +98,7 @@ struct EditFavoritesView: View {
                 }
                 Button("Save") {
                     if let target = renamingStation {
-                        rename(target.station, renameDraft)
+                        rename(target, renameDraft)
                     }
                     renamingStation = nil
                 }
@@ -122,9 +122,15 @@ struct EditFavoritesView: View {
         renamingStation = favorite
     }
 
+    private func identifierSuffix(for favorite: FavoriteStation) -> String {
+        let isFirstForStation = favorites.first { $0.station == favorite.station }?.id == favorite.id
+        return isFirstForStation ? favorite.station.rawValue : favorite.id
+    }
+
     @ViewBuilder
     private func savedRow(_ favorite: FavoriteStation) -> some View {
         let station = StationCatalog.station(favorite.station)
+        let suffix = identifierSuffix(for: favorite)
         HStack(spacing: 12) {
             Button {
                 beginRename(favorite)
@@ -150,7 +156,7 @@ struct EditFavoritesView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(favorite.nickname.map { "\($0), \(station.name)" } ?? station.name)
             .accessibilityHint("Double tap to rename.")
-            .accessibilityIdentifier("edit-favorite-\(favorite.station.rawValue)")
+            .accessibilityIdentifier("edit-favorite-\(suffix)")
 
             Button {
                 beginRename(favorite)
@@ -162,11 +168,11 @@ struct EditFavoritesView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Rename \(favorite.displayName)")
-            .accessibilityIdentifier("edit-favorite-rename-\(favorite.station.rawValue)")
+            .accessibilityIdentifier("edit-favorite-rename-\(suffix)")
 
             Button(role: .destructive) {
                 withAnimation(.snappy) {
-                    remove(favorite.station)
+                    remove(favorite)
                 }
             } label: {
                 Image(systemName: "minus.circle.fill")
@@ -176,7 +182,7 @@ struct EditFavoritesView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Remove \(favorite.displayName) from Favorites")
-            .accessibilityIdentifier("edit-favorite-remove-\(favorite.station.rawValue)")
+            .accessibilityIdentifier("edit-favorite-remove-\(suffix)")
         }
     }
 }

@@ -195,8 +195,7 @@ public final class BoardModel {
         let entry = FavoriteStation(station: station, nickname: nickname)
         if let index = favorites.firstIndex(where: { $0.station == station }) {
             if nickname != nil {
-                favorites[index].nickname = entry.nickname
-                store.favoriteStations = favorites
+                renameFavorite(favorites[index], nickname: nickname ?? "")
             }
             return
         }
@@ -204,10 +203,28 @@ public final class BoardModel {
         store.favoriteStations = favorites
     }
 
-    /// Updates the nickname for a saved station (blank clears the nickname).
+    /// Updates the nickname for a specific saved entry (blank clears the nickname). If renaming
+    /// collides with another entry that already has the same station and nickname, merges them.
+    public func renameFavorite(_ favorite: FavoriteStation, nickname: String) {
+        guard let index = favorites.firstIndex(where: { $0.id == favorite.id }) else { return }
+        let updated = FavoriteStation(station: favorite.station, nickname: nickname)
+        if let duplicateIndex = favorites.firstIndex(where: { $0.id == updated.id }), duplicateIndex != index {
+            favorites.remove(at: index)
+        } else {
+            favorites[index] = updated
+        }
+        store.favoriteStations = favorites
+    }
+
+    /// Updates the nickname for the first saved entry matching `station` (blank clears the nickname).
     public func renameFavorite(_ station: StationCode, nickname: String) {
-        guard let index = favorites.firstIndex(where: { $0.station == station }) else { return }
-        favorites[index].nickname = FavoriteStation.sanitized(nickname)
+        guard let target = favorites.first(where: { $0.station == station }) else { return }
+        renameFavorite(target, nickname: nickname)
+    }
+
+    /// Removes a specific saved favourite entry (preserving other distinct names for the same station).
+    public func removeFavorite(_ favorite: FavoriteStation) {
+        favorites.removeAll { $0.id == favorite.id }
         store.favoriteStations = favorites
     }
 

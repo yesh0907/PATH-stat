@@ -49,23 +49,61 @@ struct FavoriteStationTests {
         try #require(UserDefaults(suiteName: store.suiteName))
     }
 
+    @Test func migratesNormalUpgradeFromDefaultRoutePresetsToHomeAndWork() throws {
+        // The pre-PR app copied `Trip.presets` to the App Group on first launch and left
+        // `stationPresets` absent (implicitly defaulting to Work = 23rd St).
+        // Upgrading must produce "Home" (not the route title "Going home") and preserve Work.
+        let store = makeStore()
+        let defaults = try defaults(for: store)
+        defaults.set(try JSONEncoder().encode(Trip.presets), forKey: TripStore.legacyFavoritesKey)
+
+        #expect(store.favoriteStations == [
+            FavoriteStation(station: .groveStreet, nickname: "Home"),
+            FavoriteStation(station: .twentyThirdStreet, nickname: "Work"),
+            FavoriteStation(station: .thirtyThirdStreet, nickname: nil),
+            FavoriteStation(station: .worldTradeCenter, nickname: nil),
+        ])
+    }
+
     @Test func migratesLegacyRouteFavoritesAndPreservesImplicitWorkDefault() throws {
         let store = makeStore()
         let defaults = try defaults(for: store)
         let legacyTrips: [Trip] = [
             .groveTo33rd,
             .groveToWTC,
-            .goingHome, // 23rd → Grove St, named "Going home"
+            .goingHome, // built-in 23rd → Grove St route maps to Home seed
             Trip(origin: .hoboken, destination: .worldTradeCenter, name: "Downtown"),
         ]
         defaults.set(try JSONEncoder().encode(legacyTrips), forKey: TripStore.legacyFavoritesKey)
 
-        // When legacy stationPresets key is absent, the previous app defaulted to Work = 23rd St.
+        // Built-in Going home seeds Home at the front; absent stationPresets preserves Work;
+        // custom route nickname "Downtown" upgrades the unnamed WTC entry in place.
         #expect(store.favoriteStations == [
+            FavoriteStation(station: .groveStreet, nickname: "Home"),
             FavoriteStation(station: .twentyThirdStreet, nickname: "Work"),
             FavoriteStation(station: .thirtyThirdStreet, nickname: nil),
             FavoriteStation(station: .worldTradeCenter, nickname: "Downtown"),
-            FavoriteStation(station: .groveStreet, nickname: "Going home"),
+        ])
+    }
+
+    @Test func seedsHomeOnUpgradeWhenCustomLegacyRoutesOmitGroveStreet() throws {
+        let store = makeStore()
+        let defaults = try defaults(for: store)
+        let legacyTrips: [Trip] = [
+            .groveTo33rd,
+            .groveToWTC,
+        ]
+        let legacyPresets: [FavoriteStation.LegacyStationPreset] = [
+            .init(name: "Gym", destination: .hoboken),
+        ]
+        defaults.set(try JSONEncoder().encode(legacyTrips), forKey: TripStore.legacyFavoritesKey)
+        defaults.set(try JSONEncoder().encode(legacyPresets), forKey: TripStore.legacyStationPresetsKey)
+
+        #expect(store.favoriteStations == [
+            FavoriteStation(station: .groveStreet, nickname: "Home"),
+            FavoriteStation(station: .hoboken, nickname: "Gym"),
+            FavoriteStation(station: .thirtyThirdStreet, nickname: nil),
+            FavoriteStation(station: .worldTradeCenter, nickname: nil),
         ])
     }
 
@@ -79,13 +117,13 @@ struct FavoriteStationTests {
         )
 
         #expect(store.favoriteStations == [
+            FavoriteStation(station: .groveStreet, nickname: "Home"),
             FavoriteStation(station: .thirtyThirdStreet, nickname: nil),
             FavoriteStation(station: .worldTradeCenter, nickname: nil),
-            FavoriteStation(station: .groveStreet, nickname: "Going home"),
         ])
     }
 
-    @Test func migratesAndMergesLegacyRouteFavoritesAndStationPresetsWithoutLosingNicknames() throws {
+    @Test func preservesDistinctSavedNicknamesForSameStationOnUpgrade() throws {
         let store = makeStore()
         let defaults = try defaults(for: store)
         let legacyTrips: [Trip] = [
@@ -96,25 +134,64 @@ struct FavoriteStationTests {
         ]
         let legacyPresets: [FavoriteStation.LegacyStationPreset] = [
             .init(name: "Work", destination: .twentyThirdStreet),
+            .init(name: "Client", destination: .twentyThirdStreet),
             .init(name: "Home", destination: .groveStreet),
             .init(name: "Gym", destination: .hoboken),
         ]
         defaults.set(try JSONEncoder().encode(legacyTrips), forKey: TripStore.legacyFavoritesKey)
         defaults.set(try JSONEncoder().encode(legacyPresets), forKey: TripStore.legacyStationPresetsKey)
 
-        // Presets come first and keep their nicknames; route destinations merge in deduped by station.
+        // Every distinct nickname survives ("Work", "Client", "Midtown" all stay recoverable for 23rd St);
+        // built-in Going home does not duplicate the existing Grove St "Home" entry.
         #expect(store.favoriteStations == [
             FavoriteStation(station: .twentyThirdStreet, nickname: "Work"),
+            FavoriteStation(station: .twentyThirdStreet, nickname: "Client"),
             FavoriteStation(station: .groveStreet, nickname: "Home"),
             FavoriteStation(station: .hoboken, nickname: "Gym"),
             FavoriteStation(station: .thirtyThirdStreet, nickname: nil),
             FavoriteStation(station: .worldTradeCenter, nickname: nil),
+            FavoriteStation(station: .twentyThirdStreet, nickname: "Midtown"),
         ])
+
+        // All IDs are distinct so SwiftUI lists/menus can display and edit each entry individually.
+        #expect(Set(store.favoriteStations.map(\.id)).count == store.favoriteStations.count)
 
         // Calling migrateLegacyInPlaceIfNeeded persists the merged list so future reads use the new key.
         store.migrateLegacyInPlaceIfNeeded()
         #expect(store.hasSavedFavoriteStations)
-        #expect(store.favoriteStations.count == 5)
+        #expect(store.favoriteStations.count == 7)
+
+        // Renaming or removing one nickname for 23rd St leaves the other saved names intact.
+        let model = makeModel(store: store)
+        let midtown = try #require(model.favorites.first { $0.nickname == "Midtown" })
+        model.renameFavorite(midtown, nickname: "Chelsea")
+        #expect(model.favorites.contains(FavoriteStation(station: .twentyThirdStreet, nickname: "Work")))
+        #expect(model.favorites.contains(FavoriteStation(station: .twentyThirdStreet, nickname: "Client")))
+        #expect(model.favorites.contains(FavoriteStation(station: .twentyThirdStreet, nickname: "Chelsea")))
+
+        let client = try #require(model.favorites.first { $0.nickname == "Client" })
+        model.removeFavorite(client)
+        #expect(model.favorites.contains(FavoriteStation(station: .twentyThirdStreet, nickname: "Work")))
+        #expect(model.favorites.contains(FavoriteStation(station: .twentyThirdStreet, nickname: "Chelsea")))
+        #expect(!model.favorites.contains { $0.nickname == "Client" })
+    }
+
+    @Test func respectsCustomGroveStreetPresetWithoutDuplicatingHome() throws {
+        let store = makeStore()
+        let defaults = try defaults(for: store)
+        defaults.set(try JSONEncoder().encode(Trip.presets), forKey: TripStore.legacyFavoritesKey)
+        let legacyPresets: [FavoriteStation.LegacyStationPreset] = [
+            .init(name: "Apartment", destination: .groveStreet),
+            .init(name: "Work", destination: .twentyThirdStreet),
+        ]
+        defaults.set(try JSONEncoder().encode(legacyPresets), forKey: TripStore.legacyStationPresetsKey)
+
+        #expect(store.favoriteStations == [
+            FavoriteStation(station: .groveStreet, nickname: "Apartment"),
+            FavoriteStation(station: .twentyThirdStreet, nickname: "Work"),
+            FavoriteStation(station: .thirtyThirdStreet, nickname: nil),
+            FavoriteStation(station: .worldTradeCenter, nickname: nil),
+        ])
     }
 
     @Test func respectsIntentionallyEmptyLegacyLists() throws {
