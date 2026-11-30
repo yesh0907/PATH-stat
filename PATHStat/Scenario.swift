@@ -2,23 +2,77 @@ import CoreLocation
 import Foundation
 import PATHKit
 
+/// One-shot gate used by `Scenario.loadingThenTrains` so UI tests can observe and measure the
+/// loading cards, then deterministically complete the in-app load into live sample trains.
+@MainActor
+final class ScenarioLoadGate {
+    private var released = false
+    private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+
+    func wait() async throws {
+        if released { return }
+        try Task.checkCancellation()
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if released {
+                    continuation.resume()
+                } else {
+                    waiters[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                if let waiter = self.waiters.removeValue(forKey: id) {
+                    waiter.resume(throwing: CancellationError())
+                }
+            }
+        }
+    }
+
+    func release() {
+        released = true
+        let pending = waiters
+        waiters.removeAll()
+        for continuation in pending.values {
+            continuation.resume()
+        }
+    }
+}
+
+/// Thread-safe attempt counter for `Scenario.trainsThenOffline`.
+actor ScenarioFetchCounter {
+    private var attempts = 0
+
+    func nextAttempt() -> Int {
+        attempts += 1
+        return attempts
+    }
+}
+
 /// Deterministic app states for UI tests, screenshots and previews.
 ///
-/// Launch with `-UITestScenario <loading|trains|singleTrain|noTrains|scheduleFallback|offline|locationDenied|offlineWithData>`
+/// Launch with `-UITestScenario <loading|loadingThenTrains|trains|singleTrain|noTrains|scheduleFallback|offline|locationDenied|offlineWithData>`
 /// and optionally `-UITestLocation <lat>,<lon>`. Scenario mode uses a throwaway `TripStore`, a
 /// stub feed, and fixed location state; the real `CLLocationManager` is never created.
 enum Scenario: String, CaseIterable, Sendable {
     case loading
+    /// Starts in the loading state and resolves to `trains` when the scenario-only
+    /// `debug-complete-load` button is tapped, enabling deterministic in-app loading → trains tests.
+    case loadingThenTrains
     case trains
     /// Like `trains`, but one run per line: Grove St → WTC has exactly one train,
-    /// so the following-train and later-trains placeholders show.
+    /// so the following-train placeholder shows.
     case singleTrain
     case noTrains
     case scheduleFallback
     case offline
     case locationDenied
+    /// Starts with live trains on the first fetch, then fails subsequent refreshes so UI tests
+    /// can measure an in-app fresh → failed-refresh transition in one launch.
+    case trainsThenOffline
     /// Starts with a 3-minute-old snapshot and every fetch fails, so the "Can't update —
-    /// showing data from … ago" banner appears after the first refresh.
+    /// showing data from … ago" status appears after the first refresh.
     case offlineWithData
 
     static let scenarioArgument = "-UITestScenario"
@@ -71,9 +125,27 @@ enum Scenario: String, CaseIterable, Sendable {
         case .scheduleFallback: initialSnapshot = .sampleNoTrains(now: now)
         default: initialSnapshot = nil
         }
+        let loadGate = self == .loadingThenTrains ? ScenarioLoadGate() : nil
+        let fetchClosure: BoardModel.Fetch
+        if let loadGate {
+            fetchClosure = {
+                try await loadGate.wait()
+                return PATHSnapshot.sampleTrains(now: .now)
+            }
+        } else if self == .trainsThenOffline {
+            let counter = ScenarioFetchCounter()
+            fetchClosure = {
+                if await counter.nextAttempt() == 1 {
+                    return PATHSnapshot.sampleTrains(now: .now)
+                }
+                throw URLError(.notConnectedToInternet)
+            }
+        } else {
+            fetchClosure = fetch
+        }
         let model = BoardModel(
             store: store, initialSnapshot: initialSnapshot,
-            initialSchedule: self == .scheduleFallback ? .sample(now: now) : nil, fetch: fetch
+            initialSchedule: self == .scheduleFallback ? .sample(now: now) : nil, fetch: fetchClosure
         )
         if self == .scheduleFallback { model.select(.groveToWTC, manual: true) }
         return AppEnvironment(
@@ -81,7 +153,9 @@ enum Scenario: String, CaseIterable, Sendable {
             location: location,
             widgetSync: nil,
             liveActivities: LiveActivityController(backend: Self.liveActivityBackend()),
-            feedback: FeedbackScenario.fromLaunchArguments().makeCenter()
+            feedback: FeedbackScenario.fromLaunchArguments().makeCenter(),
+            completeLoad: loadGate.map { gate in { gate.release() } },
+            showDebugRefreshButton: self == .trainsThenOffline
         )
     }
 
@@ -95,13 +169,13 @@ enum Scenario: String, CaseIterable, Sendable {
 
     var fetch: BoardModel.Fetch {
         switch self {
-        case .loading:
+        case .loading, .loadingThenTrains:
             return {
                 // Never returns, but stays cancellable.
                 try await Task.sleep(for: .seconds(60 * 60 * 24 * 365))
                 throw CancellationError()
             }
-        case .trains, .locationDenied:
+        case .trains, .trainsThenOffline, .locationDenied:
             return { PATHSnapshot.sampleTrains(now: .now) }
         case .singleTrain:
             return { PATHSnapshot.sampleTrains(now: .now, runsPerLine: 1) }
@@ -123,6 +197,10 @@ struct AppEnvironment {
     let liveActivities: LiveActivityController
     /// In-app feedback: GitHub + Keychain live; stub service + in-memory token in scenario mode.
     let feedback: FeedbackCenter
+    /// Non-nil only in `Scenario.loadingThenTrains` to release the loading gate in UI tests.
+    var completeLoad: (() -> Void)? = nil
+    /// True only in `Scenario.trainsThenOffline` to trigger an in-app failed refresh in UI tests.
+    var showDebugRefreshButton = false
 
     /// Scenario environment when launched with `-UITestScenario` / `-UITestLocation`, else live.
     static func launch() -> AppEnvironment {

@@ -137,32 +137,48 @@ struct TripStoreMigrationTests {
 
     @Test func copiesOnce() {
         withStores { legacy, shared in
-            let custom = Trip(origin: .hoboken, destination: .worldTradeCenter, name: "Hoboken run")
-            legacy.favorites = [custom]
+            let custom = FavoriteStation(station: .worldTradeCenter, nickname: "Downtown")
+            legacy.favoriteStations = [custom]
             legacy.lastTrip = .groveToWTC
 
             shared.migrateIfNeeded(from: legacy)
-            #expect(shared.favorites == [custom])
+            #expect(shared.favoriteStations == [custom])
             #expect(shared.lastTrip == .groveToWTC)
 
             // Later changes on either side aren't clobbered by another migration.
-            shared.favorites = [.goingHome]
+            shared.favoriteStations = [.home]
             shared.lastTrip = .goingHome
-            legacy.favorites = [.groveTo33rd]
+            legacy.favoriteStations = [.work]
             legacy.lastTrip = .groveTo33rd
             shared.migrateIfNeeded(from: legacy)
-            #expect(shared.favorites == [.goingHome])
+            #expect(shared.favoriteStations == [.home])
             #expect(shared.lastTrip == .goingHome)
+        }
+    }
+
+    @Test func migratesLegacyRouteFavoritesAcrossSuites() throws {
+        try withStores { legacy, shared in
+            let defaults = try #require(UserDefaults(suiteName: legacy.suiteName))
+            defaults.set(try JSONEncoder().encode([Trip.goingHome, Trip.groveToWTC]), forKey: TripStore.legacyFavoritesKey)
+            legacy.lastTrip = .groveToWTC
+
+            shared.migrateIfNeeded(from: legacy)
+            #expect(shared.favoriteStations == [
+                FavoriteStation(station: .groveStreet, nickname: "Home"),
+                FavoriteStation(station: .twentyThirdStreet, nickname: "Work"),
+                FavoriteStation(station: .worldTradeCenter, nickname: nil),
+            ])
+            #expect(shared.lastTrip == .groveToWTC)
         }
     }
 
     @Test func doesNotOverwriteExistingData() {
         withStores { legacy, shared in
-            legacy.favorites = [.groveToWTC]
+            legacy.favoriteStations = [.work]
             legacy.lastTrip = .groveToWTC
-            shared.favorites = []
+            shared.favoriteStations = []
             shared.migrateIfNeeded(from: legacy)
-            #expect(shared.favorites.isEmpty)
+            #expect(shared.favoriteStations.isEmpty)
             #expect(shared.lastTrip == nil)
         }
     }
@@ -170,9 +186,9 @@ struct TripStoreMigrationTests {
     @Test func emptyLegacyMarksMigrated() {
         withStores { legacy, shared in
             shared.migrateIfNeeded(from: legacy)
-            #expect(shared.favorites == Trip.presets)
+            #expect(shared.favoriteStations == FavoriteStation.defaults)
             #expect(shared.lastTrip == nil)
-            #expect(shared.hasSavedFavorites)
+            #expect(shared.hasSavedFavoriteStations)
 
             // Data the legacy store gains afterwards is not copied.
             legacy.lastTrip = .groveToWTC
@@ -184,7 +200,7 @@ struct TripStoreMigrationTests {
     @Test func sameSuiteIsNoOp() {
         withStores { legacy, _ in
             legacy.migrateIfNeeded(from: TripStore(suiteName: legacy.suiteName))
-            #expect(!legacy.hasSavedFavorites)
+            #expect(!legacy.hasSavedFavoriteStations)
         }
     }
 }

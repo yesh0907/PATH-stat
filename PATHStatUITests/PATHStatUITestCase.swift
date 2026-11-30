@@ -31,10 +31,11 @@ class PATHStatUITestCase: XCTestCase {
     }
 
     @MainActor
-    func launch(scenario: String, location: String? = nil) -> XCUIApplication {
+    func launch(scenario: String, location: String? = nil, contentSize: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestScenario", scenario]
         if let location { app.launchArguments += ["-UITestLocation", location] }
+        if let contentSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize] }
         app.launch()
         return app
     }

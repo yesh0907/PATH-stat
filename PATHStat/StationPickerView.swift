@@ -6,6 +6,7 @@ import SwiftUI
 struct StationPickerView: View {
     let current: StationCode
     let location: CLLocation?
+    var favorites: [FavoriteStation] = []
     let select: (StationCode) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -29,22 +30,36 @@ struct StationPickerView: View {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return ordered }
         return ordered.filter { row in
-            [row.station.name, row.station.shortName, row.station.code.rawValue].contains {
+            let nicknames = favorites.filter { $0.station == row.station.code }.compactMap(\.nickname)
+            let candidates = [row.station.name, row.station.shortName, row.station.code.rawValue] + nicknames
+            return candidates.contains {
                 $0.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
             }
         }
     }
 
+    private func favorite(for code: StationCode) -> FavoriteStation? {
+        favorites.first { $0.station == code }
+    }
+
     var body: some View {
         NavigationStack {
             List(rows) { row in
+                let fav = favorite(for: row.station.code)
                 Button {
                     select(row.station.code)
                     dismiss()
                 } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(row.station.name).foregroundStyle(.primary)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(row.station.name).foregroundStyle(.primary)
+                                if let nickname = fav?.nickname {
+                                    Text(nickname)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                             LineDots(lines: row.station.lines)
                         }
                         Spacer(minLength: 8)
@@ -63,7 +78,7 @@ struct StationPickerView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(label(for: row))
+                .accessibilityLabel(label(for: row, favorite: fav))
                 .accessibilityAddTraits(row.station.code == current ? [.isButton, .isSelected] : .isButton)
                 .accessibilityIdentifier("station-\(row.station.code.rawValue)")
             }
@@ -83,8 +98,9 @@ struct StationPickerView: View {
         }
     }
 
-    private func label(for row: Row) -> String {
+    private func label(for row: Row, favorite: FavoriteStation?) -> String {
         var parts = [row.station.name]
+        if let nickname = favorite?.nickname { parts.append(nickname) }
         if let distance = row.distance { parts.append(Format.distance(distance, wide: true)) }
         parts.append(row.station.lines.map(\.displayName).joined(separator: ", "))
         return parts.joined(separator: ", ")
@@ -92,9 +108,9 @@ struct StationPickerView: View {
 }
 
 #Preview("With location") {
-    StationPickerView(current: .groveStreet, location: StationCatalog.station(.hoboken).location) { _ in }
+    StationPickerView(current: .groveStreet, location: StationCatalog.station(.hoboken).location, favorites: FavoriteStation.defaults) { _ in }
 }
 
 #Preview("No location") {
-    StationPickerView(current: .twentyThirdStreet, location: nil) { _ in }
+    StationPickerView(current: .twentyThirdStreet, location: nil, favorites: FavoriteStation.defaults) { _ in }
 }
