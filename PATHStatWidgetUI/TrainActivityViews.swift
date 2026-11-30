@@ -5,10 +5,11 @@ import SwiftUI
 // Live Activity views, shared by the widget extension (`TrainLiveActivity`) and the app's
 // `-LiveActivityGallery` mode. Every view takes the trip, state and `isStale` explicitly.
 //
-// Countdowns are only `Text(timerInterval:countsDown:)` and clock times only
-// `Text(_:style: .time/.relative)`, so they tick without updates. When the content goes stale
-// (at `state.staleAt`, at the latest the first train's departure) the system re-renders with
-// `isStale == true` and `visibleTrains(isStale:)` rolls over to the following train.
+// The next train's countdown is `Text(timerInterval:countsDown:)` and clock times are
+// `Text(_:style: .time/.relative)`, so they tick without updates; the following train uses a
+// static compact minute readout. When the content goes stale (at `state.staleAt`, at the
+// latest the first train's departure) the system re-renders with `isStale == true` and
+// `visibleTrains(isStale:)` rolls over to the following train.
 
 /// What every Live Activity view needs, derived once.
 struct TrainActivityDisplay {
@@ -101,22 +102,29 @@ struct TrainActivityRefreshButton: View {
     }
 }
 
-/// "Then 33rd Street · 8:52" (a live countdown).
+/// "Then 33rd Street via Hoboken · 9m": a static compact minute readout (PATHKit's
+/// `CountdownFormat.compactMinutes`, rounded up), refreshed whenever the system re-renders
+/// the activity. Only the next train has a live m:ss countdown.
 struct TrainActivityFollowing: View {
     let train: TrainArrival
 
+    private var seconds: TimeInterval { train.arrival.timeIntervalSinceNow }
+
     var body: some View {
-        HStack(spacing: 4) {
-            Text("Then \(train.widgetHeadsign)")
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            TrainActivityCountdown(train: train)
-                .lineLimit(1)
-        }
-        .font(.caption)
-        .foregroundStyle(TrainActivityStyle.secondary)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Then: \(train.widgetAccessibilityLabel)")
+        Text("Then \(train.widgetHeadsign) · \(CountdownFormat.compactMinutes(seconds))")
+            .font(.caption)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(TrainActivityStyle.secondary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Then: \(train.widgetAccessibilityLabel), \(spokenMinutes)")
+    }
+
+    /// "in about 9 minutes" / "due now" (rounded up, like the visual readout).
+    private var spokenMinutes: String {
+        guard seconds >= 1 else { return "due now" }
+        let minutes = max(1, Int((seconds / 60).rounded(.up)))
+        return "in about \(minutes) \(minutes == 1 ? "minute" : "minutes")"
     }
 }
 

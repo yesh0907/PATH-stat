@@ -11,6 +11,18 @@ final class LiveActivityGalleryUITests: XCTestCase {
     }
 
     @MainActor func testLive() { check("live", expecting: "Updated") }
+    @MainActor func testLiveFollowingRowIsStaticMinuteReadout() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-LiveActivityGallery", "live"]
+        app.launch()
+        let lockScreen = element(app, "live-activity-lockscreen")
+        XCTAssertTrue(lockScreen.waitForExistence(timeout: timeout))
+        let following = lockScreen.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Then:")).firstMatch
+        XCTAssertTrue(following.waitForExistence(timeout: timeout), "Lock Screen should show a following-train row")
+        XCTAssertTrue(following.label.contains("in about"), following.label)
+        XCTAssertTrue(following.label.contains("minute"), following.label)
+    }
     @MainActor func testRolledOver() { check("rolledOver", expecting: "Updated") }
     @MainActor func testStale() { check("stale", expecting: "Updated") }
     @MainActor func testOffline() { check("offline", expecting: "Can't update") }

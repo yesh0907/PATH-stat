@@ -41,7 +41,7 @@ Automation can't check these. Try them first:
 
 - **Lock Screen widget ticks each minute.** Lock the phone and watch the rectangular widget:
   "in N min" should count down a minute at a time, and the arrival time should stay put.
-- **Live Activity.** In the app, tap **Follow on Lock Screen**. Lock the phone: the trip should
+- **Live Activity.** In the app, tap **Track on Lock Screen**. Lock the phone: the trip should
   show on the Lock Screen. Unlock and go home: it should show in the Dynamic Island (long-press
   it for the expanded view).
 - **Lock Screen Refresh button.** On the Lock Screen Live Activity, tap the refresh (circular arrow) button. The times
