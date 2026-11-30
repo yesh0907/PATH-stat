@@ -20,6 +20,22 @@ enum TrainCardProminence {
     }
 }
 
+extension View {
+    /// Locks a single-line row to the exact natural 1-line height of `font`, so shrinking text
+    /// with `minimumScaleFactor` or varying string metrics never alters header or card height.
+    func fixedSingleLineHeight(_ font: Font, alignment: Alignment = .leading) -> some View {
+        Text("Ag")
+            .font(font)
+            .lineLimit(1)
+            .hidden()
+            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .overlay(alignment: alignment) {
+                self
+            }
+    }
+}
+
 /// The train information rows of a card: color bars, full-width eyebrow (plus any via qualifier),
 /// headsign, line, and countdown. Uses fixed single-line rows so card height never changes across
 /// trains or directions at standard, XXXL, or accessibility Dynamic Type sizes.
@@ -37,26 +53,30 @@ struct TrainInfo: View {
             LineColorBars(colors: train.lineColors)
             VStack(alignment: .leading, spacing: 2) {
                 eyebrow(secondary: detail.secondary)
+                    .fixedSingleLineHeight(.caption.weight(.semibold))
                 if stacked {
                     Text(train.displayHeadsign)
                         .font(prominence.headsignFont)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.65)
+                        .minimumScaleFactor(0.55)
                         .truncationMode(.tail)
-                    lineText(primary: detail.primary, minScale: 0.65)
+                        .fixedSingleLineHeight(prominence.headsignFont)
+                    lineText(primary: detail.primary, minScale: 0.55)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .fixedSingleLineHeight(.subheadline)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(Format.countdown(train.secondsRemaining(at: now)))
                             .font(prominence.countdownFont)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.65)
                         Text("at \(Format.clock(train.arrival))")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.65)
                     }
+                    .fixedSingleLineHeight(prominence.countdownFont)
                     .padding(.top, 2)
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -71,6 +91,7 @@ struct TrainInfo: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
+                    .fixedSingleLineHeight(prominence.countdownFont)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         lineText(primary: detail.primary, minScale: 0.75)
                             .font(.subheadline)
@@ -82,6 +103,7 @@ struct TrainInfo: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
+                    .fixedSingleLineHeight(.subheadline)
                 }
             }
         }
@@ -165,8 +187,9 @@ struct TrainCard: View {
     }
 }
 
-/// Shown in the following-train slot when PATH reports only one upcoming train. Matches
-/// `TrainCard(prominence: .following)` typography and height without any hidden reservation.
+/// Shown in the following-train slot when PATH reports only one upcoming train. Uses the exact
+/// same row stack and single-line font heights as `TrainCard(prominence: .following)` so the
+/// following slot never changes height at standard, XXXL, or accessibility Dynamic Type sizes.
 struct FollowingPlaceholderCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -182,21 +205,33 @@ struct FollowingPlaceholderCard: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
+                    .fixedSingleLineHeight(.caption.weight(.semibold))
                 if stacked {
                     Text("No following train listed")
-                        .font(.headline)
+                        .font(TrainCardProminence.following.headsignFont)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                        .truncationMode(.tail)
+                        .fixedSingleLineHeight(TrainCardProminence.following.headsignFont)
                     Text("Only one train in PATH's feed right now")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                        .truncationMode(.tail)
+                        .fixedSingleLineHeight(.subheadline)
+                    Text("—")
+                        .font(TrainCardProminence.following.countdownFont)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .accessibilityHidden(true)
+                        .fixedSingleLineHeight(TrainCardProminence.following.countdownFont)
+                        .padding(.top, 2)
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("No following train listed")
-                            .font(.headline)
+                            .font(TrainCardProminence.following.headsignFont)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
@@ -209,12 +244,14 @@ struct FollowingPlaceholderCard: View {
                             .fixedSize(horizontal: true, vertical: false)
                             .accessibilityHidden(true)
                     }
+                    .fixedSingleLineHeight(TrainCardProminence.following.countdownFont)
                     Text("Only one train in PATH's feed right now")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                         .truncationMode(.tail)
+                        .fixedSingleLineHeight(.subheadline)
                 }
             }
         }
@@ -247,35 +284,39 @@ struct LoadingTrainRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
+                    .fixedSingleLineHeight(.caption.weight(.semibold))
                 if stacked {
                     Text("33rd Street")
                         .font(prominence.headsignFont)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.65)
+                        .minimumScaleFactor(0.55)
                         .redacted(reason: .placeholder)
+                        .fixedSingleLineHeight(prominence.headsignFont)
                     Text("Journal Square–33rd St")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.65)
+                        .minimumScaleFactor(0.55)
                         .redacted(reason: .placeholder)
+                        .fixedSingleLineHeight(.subheadline)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("5m")
                             .font(prominence.countdownFont)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.65)
                             .redacted(reason: .placeholder)
                         Text("at 8:42 PM")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.65)
                             .redacted(reason: .placeholder)
                     }
                     .opacity(showSpinner ? 0 : 1)
                     .overlay(alignment: .leading) {
                         if showSpinner { ProgressView() }
                     }
+                    .fixedSingleLineHeight(prominence.countdownFont)
                     .padding(.top, 2)
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -295,6 +336,7 @@ struct LoadingTrainRow: View {
                                 if showSpinner { ProgressView() }
                             }
                     }
+                    .fixedSingleLineHeight(prominence.countdownFont)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("Journal Square–33rd St")
                             .font(.subheadline)
@@ -311,6 +353,7 @@ struct LoadingTrainRow: View {
                             .redacted(reason: .placeholder)
                             .opacity(showSpinner ? 0 : 1)
                     }
+                    .fixedSingleLineHeight(.subheadline)
                 }
             }
         }

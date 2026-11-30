@@ -123,11 +123,12 @@ final class LayoutUITests: PATHStatUITestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "following-train").count, 0)
 
         let onWTC = try frames(app, sharedTracked)
+        try assertFramesEqual(on33rd, onWTC, tracked: sharedTracked, label: "in-app 33rd St → singleTrain WTC")
         try assertFramesEqual(trainsFrames, onWTC, tracked: sharedTracked, label: "trains vs singleTrain (WTC)")
         let placeholderFrame = placeholder.frame
         assertOnScreen(app, placeholderFrame, "following-train-placeholder")
-        XCTAssertEqual(placeholderFrame.minY, trainsFollowing.minY, accuracy: 0.5, "following placeholder y differs from following card")
-        XCTAssertEqual(placeholderFrame.height, trainsFollowing.height, accuracy: 0.5, "following placeholder height differs from following card")
+        assertFrameEqual(try XCTUnwrap(on33rd["following-train"]), placeholderFrame, label: "following slot on in-app two-train → one-train")
+        assertFrameEqual(trainsFollowing, placeholderFrame, label: "following placeholder vs trains following card")
         attachScreenshot(app, "single-train")
     }
 
@@ -171,7 +172,20 @@ final class LayoutUITests: PATHStatUITestCase {
         let trainsBoardMinY = element(trainsApp, "train-board").frame.minY
         trainsApp.terminate()
 
-        // Failed refresh notice stays in-place under the trip title: cards do not move.
+        // In-app failed refresh transition (same launch): fresh caption → offline-banner keeps every card fixed.
+        let transitionApp = launch(scenario: "trainsThenOffline", location: "40.7190,-74.0430")
+        XCTAssertTrue(element(transitionApp, "next-train").waitForExistence(timeout: timeout))
+        XCTAssertTrue(element(transitionApp, "freshness-footer").waitForExistence(timeout: timeout))
+        let beforeFailure = try frames(transitionApp, tracked)
+        let triggerRefresh = element(transitionApp, "debug-trigger-refresh")
+        XCTAssertTrue(triggerRefresh.waitForExistence(timeout: timeout))
+        triggerRefresh.tap()
+        XCTAssertTrue(element(transitionApp, "offline-banner").waitForExistence(timeout: timeout))
+        let afterFailure = try frames(transitionApp, tracked)
+        try assertFramesEqual(beforeFailure, afterFailure, tracked: tracked, label: "in-app fresh → failed refresh")
+        transitionApp.terminate()
+
+        // Failed refresh notice on launch (`offlineWithData`) also matches `trains`.
         let offlineApp = launch(scenario: "offlineWithData", location: "40.7190,-74.0430")
         XCTAssertTrue(element(offlineApp, "offline-banner").waitForExistence(timeout: timeout))
         XCTAssertTrue(element(offlineApp, "next-train").exists)
@@ -186,6 +200,92 @@ final class LayoutUITests: PATHStatUITestCase {
         let noTrainsControl = element(noTrainsApp, "direction-control").frame
         assertFrameEqual(try XCTUnwrap(trainsFrames["direction-control"]), noTrainsControl, label: "direction-control on trains vs noTrains")
         XCTAssertEqual(empty.frame.minY, trainsBoardMinY, accuracy: 0.5, "board top shifted in noTrains")
+    }
+
+    @MainActor
+    func testAccessibilityMediumLayoutStability() throws {
+        try assertAccessibilityLayoutStability(
+            contentSize: "UICTContentSizeCategoryAccessibilityM",
+            labelPrefix: "AX1"
+        )
+    }
+
+    @MainActor
+    func testAccessibilityExtraExtraExtraLargeLayoutStability() throws {
+        try assertAccessibilityLayoutStability(
+            contentSize: "UICTContentSizeCategoryAccessibilityXXXL",
+            labelPrefix: "AX5"
+        )
+    }
+
+    @MainActor
+    private func assertAccessibilityLayoutStability(contentSize: String, labelPrefix: String) throws {
+        // 1. Direction switch near 23rd St ("Going home" ↔ "23rd St → 33rd St", Journal Square ↔ 33rd Street):
+        // trip title stays single-line and both train cards keep exact frames.
+        let commuteTracked = [
+            "direction-control", "destination-GRV", "destination-33S", "more-destinations",
+            "next-train", "following-train",
+        ]
+        let commuteApp = launch(scenario: "trains", location: "40.7432,-73.9925", contentSize: contentSize)
+        XCTAssertTrue(element(commuteApp, "next-train").waitForExistence(timeout: timeout))
+        XCTAssertTrue(element(commuteApp, "following-train").exists)
+        XCTAssertTrue(element(commuteApp, "destination-GRV").isSelected)
+        let onHome = try frames(commuteApp, commuteTracked)
+        attachScreenshot(commuteApp, "\(labelPrefix)-23rd-home")
+
+        element(commuteApp, "destination-33S").tap()
+        wait(for: element(commuteApp, "destination-33S"), "isSelected == true")
+        let on33rd = try frames(commuteApp, commuteTracked)
+        try assertFramesEqual(onHome, on33rd, tracked: commuteTracked, label: "\(labelPrefix) 23rd St Home → 33rd St")
+        attachScreenshot(commuteApp, "\(labelPrefix)-23rd-33rd")
+
+        element(commuteApp, "destination-GRV").tap()
+        wait(for: element(commuteApp, "destination-GRV"), "isSelected == true")
+        let backHome = try frames(commuteApp, commuteTracked)
+        try assertFramesEqual(onHome, backHome, tracked: commuteTracked, label: "\(labelPrefix) 23rd St 33rd St → Home")
+        commuteApp.terminate()
+
+        // 2. In-app one-train transition at Grove St (33rd St with 2 trains → WTC with 1 train placeholder):
+        // direction control, next card, and following slot keep exact frames.
+        let oneTrainApp = launch(scenario: "singleTrain", location: "40.7190,-74.0430", contentSize: contentSize)
+        XCTAssertTrue(element(oneTrainApp, "next-train").waitForExistence(timeout: timeout))
+        XCTAssertTrue(element(oneTrainApp, "following-train").exists)
+        let twoTrainFrames = try frames(oneTrainApp, ["direction-control", "next-train", "following-train"])
+
+        element(oneTrainApp, "more-destinations").tap()
+        let wtc = element(oneTrainApp, "menu-destination-WTC")
+        XCTAssertTrue(wtc.waitForExistence(timeout: timeout))
+        wtc.tap()
+        wait(for: element(oneTrainApp, "more-destinations"), "label CONTAINS 'selected WTC'")
+        let placeholder = element(oneTrainApp, "following-train-placeholder")
+        XCTAssertTrue(placeholder.waitForExistence(timeout: timeout))
+        let oneTrainFrames = try frames(oneTrainApp, ["direction-control", "next-train"])
+        try assertFramesEqual(twoTrainFrames, oneTrainFrames, tracked: ["direction-control", "next-train"], label: "\(labelPrefix) in-app two-train → one-train")
+        assertFrameEqual(
+            try XCTUnwrap(twoTrainFrames["following-train"]),
+            placeholder.frame,
+            label: "\(labelPrefix) following slot on two-train → one-train"
+        )
+        attachScreenshot(oneTrainApp, "\(labelPrefix)-single-train")
+        oneTrainApp.terminate()
+
+        // 3. In-app failed refresh at Grove St → 33rd St: fresh caption → offline-banner keeps exact frames.
+        let offlineTracked = ["direction-control", "next-train", "following-train"]
+        let offlineApp = launch(scenario: "trainsThenOffline", location: "40.7190,-74.0430", contentSize: contentSize)
+        XCTAssertTrue(element(offlineApp, "next-train").waitForExistence(timeout: timeout))
+        XCTAssertTrue(element(offlineApp, "freshness-footer").waitForExistence(timeout: timeout))
+        let freshCaptionHeight = element(offlineApp, "freshness-footer").frame.height
+        let beforeRefresh = try frames(offlineApp, offlineTracked)
+        let triggerRefresh = element(offlineApp, "debug-trigger-refresh")
+        XCTAssertTrue(triggerRefresh.waitForExistence(timeout: timeout))
+        triggerRefresh.tap()
+        let banner = element(offlineApp, "offline-banner")
+        XCTAssertTrue(banner.waitForExistence(timeout: timeout))
+        let afterRefresh = try frames(offlineApp, offlineTracked)
+        try assertFramesEqual(beforeRefresh, afterRefresh, tracked: offlineTracked, label: "\(labelPrefix) in-app fresh → failed refresh")
+        XCTAssertEqual(banner.frame.height, freshCaptionHeight, accuracy: 0.5, "\(labelPrefix) offline-banner height differs from freshness caption")
+        attachScreenshot(offlineApp, "\(labelPrefix)-offline")
+        offlineApp.terminate()
     }
 
     // MARK: Helpers

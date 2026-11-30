@@ -40,6 +40,16 @@ final class ScenarioLoadGate {
     }
 }
 
+/// Thread-safe attempt counter for `Scenario.trainsThenOffline`.
+actor ScenarioFetchCounter {
+    private var attempts = 0
+
+    func nextAttempt() -> Int {
+        attempts += 1
+        return attempts
+    }
+}
+
 /// Deterministic app states for UI tests, screenshots and previews.
 ///
 /// Launch with `-UITestScenario <loading|loadingThenTrains|trains|singleTrain|noTrains|scheduleFallback|offline|locationDenied|offlineWithData>`
@@ -58,6 +68,9 @@ enum Scenario: String, CaseIterable, Sendable {
     case scheduleFallback
     case offline
     case locationDenied
+    /// Starts with live trains on the first fetch, then fails subsequent refreshes so UI tests
+    /// can measure an in-app fresh → failed-refresh transition in one launch.
+    case trainsThenOffline
     /// Starts with a 3-minute-old snapshot and every fetch fails, so the "Can't update —
     /// showing data from … ago" status appears after the first refresh.
     case offlineWithData
@@ -113,13 +126,22 @@ enum Scenario: String, CaseIterable, Sendable {
         default: initialSnapshot = nil
         }
         let loadGate = self == .loadingThenTrains ? ScenarioLoadGate() : nil
-        let fetchClosure: BoardModel.Fetch = if let loadGate {
-            {
+        let fetchClosure: BoardModel.Fetch
+        if let loadGate {
+            fetchClosure = {
                 try await loadGate.wait()
                 return PATHSnapshot.sampleTrains(now: .now)
             }
+        } else if self == .trainsThenOffline {
+            let counter = ScenarioFetchCounter()
+            fetchClosure = {
+                if await counter.nextAttempt() == 1 {
+                    return PATHSnapshot.sampleTrains(now: .now)
+                }
+                throw URLError(.notConnectedToInternet)
+            }
         } else {
-            fetch
+            fetchClosure = fetch
         }
         let model = BoardModel(
             store: store, initialSnapshot: initialSnapshot,
@@ -132,7 +154,8 @@ enum Scenario: String, CaseIterable, Sendable {
             widgetSync: nil,
             liveActivities: LiveActivityController(backend: Self.liveActivityBackend()),
             feedback: FeedbackScenario.fromLaunchArguments().makeCenter(),
-            completeLoad: loadGate.map { gate in { gate.release() } }
+            completeLoad: loadGate.map { gate in { gate.release() } },
+            showDebugRefreshButton: self == .trainsThenOffline
         )
     }
 
@@ -152,7 +175,7 @@ enum Scenario: String, CaseIterable, Sendable {
                 try await Task.sleep(for: .seconds(60 * 60 * 24 * 365))
                 throw CancellationError()
             }
-        case .trains, .locationDenied:
+        case .trains, .trainsThenOffline, .locationDenied:
             return { PATHSnapshot.sampleTrains(now: .now) }
         case .singleTrain:
             return { PATHSnapshot.sampleTrains(now: .now, runsPerLine: 1) }
@@ -176,6 +199,8 @@ struct AppEnvironment {
     let feedback: FeedbackCenter
     /// Non-nil only in `Scenario.loadingThenTrains` to release the loading gate in UI tests.
     var completeLoad: (() -> Void)? = nil
+    /// True only in `Scenario.trainsThenOffline` to trigger an in-app failed refresh in UI tests.
+    var showDebugRefreshButton = false
 
     /// Scenario environment when launched with `-UITestScenario` / `-UITestLocation`, else live.
     static func launch() -> AppEnvironment {

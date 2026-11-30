@@ -67,12 +67,15 @@ xcodebuild test -project PATHStat.xcodeproj -scheme PATHStat \
 ### UI-test scenarios and screenshots
 
 The app has deterministic modes for UI tests, previews and screenshots (`PATHStat/Scenario.swift`):
-`-UITestScenario <loading|loadingThenTrains|trains|singleTrain|noTrains|scheduleFallback|offline|locationDenied|offlineWithData>` and optional
+`-UITestScenario <loading|loadingThenTrains|trains|trainsThenOffline|singleTrain|noTrains|scheduleFallback|offline|locationDenied|offlineWithData>` and optional
 `-UITestLocation <lat>,<lon>` (alone it implies `trains`) and `-UITestFeedback <sent|offline|noToken>`
 (see "Feedback pipeline"). Scenario mode uses a stub feed, a
 throwaway `TripStore` suite and fixed location state; it never creates `CLLocationManager`.
 `loadingThenTrains` starts in `loading` and resolves to `trains` when the scenario-only
 `debug-complete-load` button is tapped, enabling deterministic in-app `loading → trains` tests.
+`trainsThenOffline` succeeds on the first fetch and fails subsequent refreshes when the
+scenario-only `debug-trigger-refresh` button is tapped, enabling deterministic in-app fresh →
+failed-refresh tests.
 `offlineWithData` starts from a 3-minute-old `initialSnapshot` and every fetch fails, so the
 in-place `offline-banner` caption appears after the first refresh. `singleTrain` is `trains`
 with one run per line, so Grove St → WTC has exactly one train and the same-height

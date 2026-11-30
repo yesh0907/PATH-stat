@@ -94,22 +94,28 @@ final class InteractionUITests: PATHStatUITestCase {
 
         let controlBefore = element(app, "direction-control").frame
         let nextBefore = nextTrain.frame
+        let followingBefore = followingTrain.frame
 
         // Swipe right directly on the next-train card → moves from 33rd St (slot 2) to Work (slot 1).
         nextTrain.swipeRight()
         wait(for: element(app, "destination-23S"), "isSelected == true")
         assertOnScreen(app, nextTrain, "next-train after swipe to Work")
-        XCTAssertEqual(element(app, "direction-control").frame.minY, controlBefore.minY, accuracy: 0.5)
-        XCTAssertEqual(element(app, "direction-control").frame.height, controlBefore.height, accuracy: 0.5)
-        XCTAssertEqual(nextTrain.frame.minY, nextBefore.minY, accuracy: 0.5)
+        assertFrameEqual(element(app, "direction-control").frame, controlBefore, label: "direction-control after swipe to Work")
+        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after swipe to Work")
+        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after swipe to Work")
 
         // Swipe left directly on the next-train card → moves back to 33rd St.
         nextTrain.swipeLeft()
         wait(for: element(app, "destination-33S"), "isSelected == true")
+        assertFrameEqual(element(app, "direction-control").frame, controlBefore, label: "direction-control after swipe back to 33rd St")
+        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after swipe back to 33rd St")
+        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after swipe back to 33rd St")
 
         // Swipe right on the following-train card → moves to Work.
         followingTrain.swipeRight()
         wait(for: element(app, "destination-23S"), "isSelected == true")
+        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after following-card swipe")
+        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after following-card swipe")
 
         // Swipe left on the board container → moves back to 33rd St.
         board.swipeLeft()
@@ -123,15 +129,23 @@ final class InteractionUITests: PATHStatUITestCase {
         wait(for: element(app, "more-destinations"), "label CONTAINS 'selected WTC'")
         assertOnScreen(app, nextTrain, "next-train on WTC")
         XCTAssertTrue(nextTrain.label.contains("World Trade Center"), nextTrain.label)
+        assertFrameEqual(element(app, "direction-control").frame, controlBefore, label: "direction-control on WTC")
+        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train on WTC")
+        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train on WTC")
         attachScreenshot(app, "content-swipe-wtc")
 
         nextTrain.swipeRight()
         wait(for: element(app, "destination-33S"), "isSelected == true")
+        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after swipe from WTC")
+        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after swipe from WTC")
 
         nextTrain.swipeLeft()
         wait(for: element(app, "more-destinations"), "label CONTAINS 'selected WTC'")
         assertOnScreen(app, nextTrain, "next-train after swipe back to WTC")
         XCTAssertTrue(nextTrain.label.contains("World Trade Center"), nextTrain.label)
+        assertFrameEqual(element(app, "direction-control").frame, controlBefore, label: "direction-control after swipe back to WTC")
+        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after swipe back to WTC")
+        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after swipe back to WTC")
 
         // Vertical scroll does not switch destination.
         nextTrain.swipeUp()
@@ -255,5 +269,13 @@ final class InteractionUITests: PATHStatUITestCase {
         XCTAssertFalse(frame.isEmpty, "\(name) frame is empty")
         XCTAssertGreaterThanOrEqual(frame.minX, 0, "\(name) is off-screen left (\(frame))")
         XCTAssertLessThanOrEqual(frame.maxX, app.frame.width + 1, "\(name) is off-screen right (\(frame) vs width \(app.frame.width))")
+    }
+
+    @MainActor
+    private func assertFrameEqual(_ first: CGRect, _ second: CGRect, label: String) {
+        XCTAssertEqual(first.minX, second.minX, accuracy: 0.5, "\(label): x moved")
+        XCTAssertEqual(first.minY, second.minY, accuracy: 0.5, "\(label): y moved")
+        XCTAssertEqual(first.width, second.width, accuracy: 0.5, "\(label): width changed")
+        XCTAssertEqual(first.height, second.height, accuracy: 0.5, "\(label): height changed")
     }
 }

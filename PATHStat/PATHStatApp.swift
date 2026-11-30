@@ -14,7 +14,8 @@ struct PATHStatApp: App {
                     widgetSync: environment.widgetSync,
                     liveActivities: environment.liveActivities,
                     feedback: environment.feedback,
-                    completeLoad: environment.completeLoad
+                    completeLoad: environment.completeLoad,
+                    showDebugRefreshButton: environment.showDebugRefreshButton
                 )
             case .widgetGallery(let state):
                 WidgetGalleryView(state: state)

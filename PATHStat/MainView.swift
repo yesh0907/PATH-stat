@@ -14,6 +14,8 @@ struct MainView: View {
     let feedback: FeedbackCenter
     /// Non-nil only in `Scenario.loadingThenTrains` to release the loading gate in UI tests.
     var completeLoad: (() -> Void)?
+    /// True only in `Scenario.trainsThenOffline` to trigger an in-app refresh failure in UI tests.
+    var showDebugRefreshButton = false
 
     /// Feed refresh cadence while the screen is visible and the app is active.
     static let refreshInterval: Duration = .seconds(20)
@@ -120,6 +122,17 @@ struct MainView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Complete load")
                 .accessibilityIdentifier("debug-complete-load")
+            } else if showDebugRefreshButton {
+                Button {
+                    Task { await model.refresh() }
+                } label: {
+                    Color.gray.opacity(0.02)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Trigger refresh")
+                .accessibilityIdentifier("debug-trigger-refresh")
             }
         }
         .environment(feedback)
@@ -207,8 +220,8 @@ struct MainView: View {
             EditFavoritesView(
                 favorites: model.favorites,
                 add: { model.addFavorite($0) },
-                rename: model.renameFavorite,
-                remove: model.removeFavorite,
+                rename: { model.renameFavorite($0, nickname: $1) },
+                remove: { model.removeFavorite($0) },
                 move: model.moveFavorites
             )
             .onAppear { feedback.currentScreen = "edit favorites" }
@@ -297,8 +310,11 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(model.trip.title)
                 .font(.headline)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .truncationMode(.tail)
                 .accessibilityIdentifier("trip-title")
+                .fixedSingleLineHeight(.headline)
             tripStatusCaption(now: now)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -339,6 +355,7 @@ private struct DirectionControl: View {
     let editFavorites: () -> Void
 
     @Namespace private var namespace
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The menu segment shows the destination when it isn't one of the quick picks.
     private var moreIsSelected: Bool { !quick.contains(selected) }
@@ -387,20 +404,23 @@ private struct DirectionControl: View {
             select(code)
         } label: {
             Group {
-                if code == TripPlanner.homeStation {
+                if code == TripPlanner.homeStation && dynamicTypeSize < .accessibility3 {
                     Label(fav?.nickname ?? "Home", systemImage: "house.fill")
                 } else if let nickname = fav?.nickname {
                     Text(nickname)
+                } else if code == TripPlanner.homeStation {
+                    Text("Home")
                 } else {
                     Text(StationCatalog.station(code).shortName)
                 }
             }
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.6)
+            .fixedSingleLineHeight(.subheadline.weight(.semibold), alignment: .center)
             .foregroundStyle(isSelected ? Color.white : Color.primary)
             .padding(.vertical, 8)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             .background {
                 if isSelected {
@@ -460,10 +480,11 @@ private struct DirectionControl: View {
             }
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.6)
+            .fixedSingleLineHeight(.subheadline.weight(.semibold), alignment: .center)
             .foregroundStyle(moreIsSelected ? Color.white : Color.primary)
             .padding(.vertical, 8)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             .background {
                 if moreIsSelected {
@@ -481,10 +502,16 @@ private struct DirectionControl: View {
         .accessibilityIdentifier("more-destinations")
     }
 
+    private func menuIdentifier(for favorite: FavoriteStation) -> String {
+        let isFirstForStation = favorites.first { $0.station == favorite.station }?.id == favorite.id
+        return "menu-favorite-\(isFirstForStation ? favorite.station.rawValue : favorite.id)"
+    }
+
     @ViewBuilder
     private func favoriteMenuButton(_ favorite: FavoriteStation) -> some View {
         let station = StationCatalog.station(favorite.station)
         let reachability = favorite.reachability(from: origin)
+        let id = menuIdentifier(for: favorite)
         switch reachability {
         case .reachable:
             Button {
@@ -496,7 +523,7 @@ private struct DirectionControl: View {
                 }
                 Image(systemName: favorite.station == selected ? "checkmark" : "star.fill")
             }
-            .accessibilityIdentifier("menu-favorite-\(favorite.station.rawValue)")
+            .accessibilityIdentifier(id)
         case .currentStation:
             Button {} label: {
                 Text(favorite.displayName)
@@ -504,7 +531,7 @@ private struct DirectionControl: View {
                 Image(systemName: "location.fill")
             }
             .disabled(true)
-            .accessibilityIdentifier("menu-favorite-\(favorite.station.rawValue)")
+            .accessibilityIdentifier(id)
         case .noDirectTrain:
             Button {} label: {
                 Text(favorite.displayName)
@@ -512,7 +539,7 @@ private struct DirectionControl: View {
                 Image(systemName: "star")
             }
             .disabled(true)
-            .accessibilityIdentifier("menu-favorite-\(favorite.station.rawValue)")
+            .accessibilityIdentifier(id)
         }
     }
 
@@ -800,6 +827,7 @@ private struct BoardPageContent: View {
                 TrainInfo(train: next, now: now, prominence: .next)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(next.spokenDescription(prefix: "Next train", at: now))
                     .accessibilityIdentifier("next-train")
@@ -828,6 +856,7 @@ private struct BoardPageContent: View {
                 LoadingTrainRow(prominence: .next, showSpinner: true)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Loading next train")
                     .accessibilityIdentifier("loading-next-train")
@@ -927,11 +956,10 @@ private struct OfflineState: View {
 }
 
 /// In-place single-line failed-refresh notice that shares the exact `.footnote` slot as
-/// `FreshnessCaption` so a refresh failure never shifts the train cards.
+/// `FreshnessCaption` so a refresh failure never shifts the train cards at any text size.
 private struct OfflineStatusCaption: View {
     let age: TimeInterval
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(FeedbackCenter.self) private var feedback: FeedbackCenter?
 
     var body: some View {
@@ -942,12 +970,14 @@ private struct OfflineStatusCaption: View {
                 .accessibilityHidden(true)
             Text(message)
                 .font(.footnote.weight(.semibold))
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                .minimumScaleFactor(0.8)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
                 .truncationMode(.tail)
         }
         .foregroundStyle(.orange)
-        .accessibilityElement(children: .combine)
+        .fixedSingleLineHeight(.footnote.weight(.semibold))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(message)
         .accessibilityIdentifier("offline-banner")
         .onAppear { feedback?.record("Can't update — showing old data") }
@@ -963,7 +993,6 @@ private struct FreshnessCaption: View {
     let showingSchedule: Bool
     let isOffline: Bool
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(FeedbackCenter.self) private var feedback: FeedbackCenter?
 
     var body: some View {
@@ -975,8 +1004,12 @@ private struct FreshnessCaption: View {
         Text(displayText(isStale: isStale))
             .font(.footnote)
             .foregroundStyle(isStale ? Color.orange : Color.secondary)
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
             .truncationMode(.tail)
+            .fixedSingleLineHeight(.footnote.weight(.semibold))
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(spokenLabel(isStale: isStale))
             .accessibilityIdentifier("freshness-footer")
             .onChange(of: isStale, initial: true) { _, stale in
@@ -1032,6 +1065,10 @@ struct LiveActivityStrip: View {
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 6) {
                         leading
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .truncationMode(.tail)
+                            .fixedSingleLineHeight(.subheadline.weight(.semibold))
                         HStack(spacing: 8) { trailing }
                     }
                 } else {
