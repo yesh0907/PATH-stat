@@ -124,6 +124,18 @@ public struct FavoriteStation: Codable, Hashable, Sendable, Identifiable {
             }
         }
 
+        // An unnamed favourite for a seeded station (e.g. an unnamed legacy Newport → Grove St
+        // or Grove St → 23rd St route) gets the seed nickname instead of suppressing the seed.
+        for seed in Self.defaults {
+            if let unnamedIndex = result.firstIndex(where: { $0.station == seed.station && $0.nickname == nil }) {
+                result[unnamedIndex].nickname = seed.nickname
+                if seed.station == .groveStreet && (sawBuiltInGoingHome || seedHomeIfMissing) {
+                    let home = result.remove(at: unnamedIndex)
+                    result.insert(home, at: 0)
+                }
+            }
+        }
+
         let hasGrove = result.contains { $0.station == .groveStreet }
         if !hasGrove && (sawBuiltInGoingHome || (seedHomeIfMissing && !result.isEmpty)) {
             result.insert(.home, at: 0)

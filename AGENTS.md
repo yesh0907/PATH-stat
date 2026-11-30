@@ -32,7 +32,9 @@ even at XXXL and keep card heights identical across directions at standard and a
 text sizes, a same-height `FollowingPlaceholderCard` fills the single-train case, native
 redacted loading cards prevent jumps on `loading → trains`, and an in-place single-line status
 caption under the trip title shows either freshness or the `offline-banner` refresh failure
-notice without moving the cards.
+notice without moving the cards. For `noTrains`, the board collapses to the shorter empty card
+since nothing sits below it, while the header, direction control, trip title, and board top
+stay stationary.
 
 ## Verified commands
 

@@ -1,8 +1,9 @@
 import XCTest
 
 /// Layout stability & compact spacing: switching direction, moving from trains to singleTrain,
-/// failed refreshes, noTrains, and in-app loading → trains must not shift the direction control
-/// or train cards, and no dead space / off-screen height may appear.
+/// failed refreshes, and in-app loading → trains must not shift the direction control or train
+/// cards; `noTrains` may shrink to the shorter empty card while keeping header, direction control,
+/// trip title, and board top fixed; and no dead space / off-screen height may appear.
 final class LayoutUITests: PATHStatUITestCase {
     @MainActor
     func testSwitchingDirectionDoesNotShiftLayout() throws {
@@ -165,10 +166,12 @@ final class LayoutUITests: PATHStatUITestCase {
     @MainActor
     func testOfflineWithDataAndNoTrainsDoNotShiftLayout() throws {
         let tracked = ["direction-control", "next-train", "following-train"]
+        let chromeTracked = ["station-header", "direction-control", "trip-title"]
 
         let trainsApp = launch(scenario: "trains", location: "40.7190,-74.0430")
         XCTAssertTrue(element(trainsApp, "next-train").waitForExistence(timeout: timeout))
         let trainsFrames = try frames(trainsApp, tracked)
+        let trainsChrome = try frames(trainsApp, chromeTracked)
         let trainsBoardMinY = element(trainsApp, "train-board").frame.minY
         trainsApp.terminate()
 
@@ -193,12 +196,13 @@ final class LayoutUITests: PATHStatUITestCase {
         try assertFramesEqual(trainsFrames, offlineFrames, tracked: tracked, label: "trains vs offlineWithData")
         offlineApp.terminate()
 
-        // Empty-feed state keeps direction control and top of the board stationary.
+        // Empty-feed state may collapse to the shorter "No trains" card; only the board's height
+        // may change while header, direction control, trip title, and board top stay fixed.
         let noTrainsApp = launch(scenario: "noTrains", location: "40.7190,-74.0430")
         let empty = element(noTrainsApp, "state-no-trains")
         XCTAssertTrue(empty.waitForExistence(timeout: timeout))
-        let noTrainsControl = element(noTrainsApp, "direction-control").frame
-        assertFrameEqual(try XCTUnwrap(trainsFrames["direction-control"]), noTrainsControl, label: "direction-control on trains vs noTrains")
+        let noTrainsChrome = try frames(noTrainsApp, chromeTracked)
+        try assertFramesEqual(trainsChrome, noTrainsChrome, tracked: chromeTracked, label: "trains vs noTrains")
         XCTAssertEqual(empty.frame.minY, trainsBoardMinY, accuracy: 0.5, "board top shifted in noTrains")
     }
 

@@ -101,9 +101,10 @@ public enum TripPlanner {
             append(Trip(origin: homeStation, destination: favorite.station, name: name))
         }
 
-        // Going home from Work (23rd St → Grove St) keeps its classic "Going home" name.
-        if favorites.contains(where: { $0.station == homeStation }) {
-            append(.goingHome)
+        // Going home from Work (23rd St → Grove St): show a custom Grove St nickname when Home
+        // was renamed (e.g. "23rd St → Apartment"), while keeping "Going home" for default Home.
+        if let homeFavorite = favorites.first(where: { $0.station == homeStation }) {
+            append(homeTrip(from: workStation, favorite: homeFavorite))
         }
 
         // If the rider was last near another station, offer a one-tap trip to each reachable favourite.
@@ -111,8 +112,8 @@ public enum TripPlanner {
             let originShort = StationCatalog.station(origin).shortName
             for favorite in favorites where favorite.station != origin {
                 guard favorite.isReachable(from: origin) else { continue }
-                if origin == .twentyThirdStreet && favorite.station == homeStation {
-                    append(.goingHome)
+                if favorite.station == homeStation {
+                    append(homeTrip(from: origin, favorite: favorite))
                 } else {
                     let name = favorite.nickname.map { "\(originShort) → \($0)" }
                     append(Trip(origin: origin, destination: favorite.station, name: name))
@@ -126,5 +127,18 @@ public enum TripPlanner {
         }
 
         return result
+    }
+
+    private static func homeTrip(from origin: StationCode, favorite: FavoriteStation) -> Trip {
+        let originShort = StationCatalog.station(origin).shortName
+        if origin == workStation {
+            if let nickname = favorite.nickname,
+               nickname.caseInsensitiveCompare(FavoriteStation.home.nickname ?? "Home") != .orderedSame {
+                return Trip(origin: origin, destination: homeStation, name: "\(originShort) → \(nickname)")
+            }
+            return .goingHome
+        }
+        let name = favorite.nickname.map { "\(originShort) → \($0)" }
+        return Trip(origin: origin, destination: homeStation, name: name)
     }
 }

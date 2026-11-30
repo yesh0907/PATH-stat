@@ -205,6 +205,39 @@ struct FavoriteStationTests {
         #expect(store.favoriteStations.isEmpty)
     }
 
+    @Test func unnamedLegacyRouteToSeededStationGetsSeedNicknameAndPreservesHomeAndWork() throws {
+        // Ordinary legacy route presets plus an unnamed Newport → Grove St route (which the
+        // previous app could save) must keep Home nicknamed "Home" and preserve Work.
+        let store = makeStore()
+        let defaults = try defaults(for: store)
+        let legacyTrips: [Trip] = Trip.presets + [Trip(origin: .newport, destination: .groveStreet)]
+        defaults.set(try JSONEncoder().encode(legacyTrips), forKey: TripStore.legacyFavoritesKey)
+
+        #expect(store.favoriteStations == [
+            FavoriteStation(station: .groveStreet, nickname: "Home"),
+            FavoriteStation(station: .twentyThirdStreet, nickname: "Work"),
+            FavoriteStation(station: .thirtyThirdStreet, nickname: nil),
+            FavoriteStation(station: .worldTradeCenter, nickname: nil),
+        ])
+
+        // Unnamed legacy routes to Grove St and 23rd St without legacy presets also get seed nicknames.
+        let unnamedStore = makeStore()
+        let unnamedDefaults = try self.defaults(for: unnamedStore)
+        let unnamedTrips: [Trip] = [
+            Trip(origin: .newport, destination: .groveStreet),
+            Trip(origin: .groveStreet, destination: .twentyThirdStreet),
+        ]
+        unnamedDefaults.set(try JSONEncoder().encode(unnamedTrips), forKey: TripStore.legacyFavoritesKey)
+        unnamedDefaults.set(
+            try JSONEncoder().encode([FavoriteStation.LegacyStationPreset]()),
+            forKey: TripStore.legacyStationPresetsKey
+        )
+        #expect(unnamedStore.favoriteStations == [
+            FavoriteStation(station: .groveStreet, nickname: "Home"),
+            FavoriteStation(station: .twentyThirdStreet, nickname: "Work"),
+        ])
+    }
+
     // MARK: Reachability and CRUD on BoardModel
 
     @Test func reachabilityDistinguishesCurrentStationReachableAndNoDirectTrain() {
@@ -315,5 +348,29 @@ struct FavoriteStationTests {
         #expect(trips.contains { $0.origin == .newport && $0.destination == .groveStreet && $0.title == "Newport → Home" })
         #expect(trips.contains(.goingHome))
         #expect(trips.contains(.groveTo33rd))
+    }
+
+    @Test func suggestedTripsCarryRenamedHomeNicknameWhileSmartTripKeepsGoingHome() {
+        let favorites = [
+            FavoriteStation(station: .groveStreet, nickname: "Apartment"),
+            FavoriteStation.work,
+        ]
+        let from23rd = TripPlanner.suggestedTrips(
+            favorites: favorites,
+            lastNearestStation: .twentyThirdStreet
+        )
+        let routeFrom23rdToGrove = from23rd.filter { $0.origin == .twentyThirdStreet && $0.destination == .groveStreet }
+        #expect(routeFrom23rdToGrove.count == 1)
+        #expect(routeFrom23rdToGrove.first?.title == "23rd St → Apartment")
+        #expect(!from23rd.contains(.goingHome))
+
+        // Smart trip keeps its classic "Going home" preset title.
+        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet) == .goingHome)
+        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet).title == "Going home")
+
+        // Also carries the renamed Home nickname when lastNearestStation is another station or nil.
+        let fromNewport = TripPlanner.suggestedTrips(favorites: favorites, lastNearestStation: .newport)
+        #expect(fromNewport.contains { $0.origin == .twentyThirdStreet && $0.destination == .groveStreet && $0.title == "23rd St → Apartment" })
+        #expect(fromNewport.contains { $0.origin == .newport && $0.destination == .groveStreet && $0.title == "Newport → Apartment" })
     }
 }
