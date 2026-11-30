@@ -105,14 +105,15 @@ Live captures: [Lock Screen](docs/screenshots/phase4/lock-screen.png),
 [app after auto-end](docs/screenshots/phase4/main-after-auto-end.png).
 
 - **Shows** (Lock Screen / banner): the trip, the next train's headsign with line colour bars,
-  a large live m:ss countdown and its arrival time, "Then …" for the following train,
-  "Updated … ago" (orange with a warning icon when the data may be out of date), "Until 9:41"
+  a large live m:ss countdown and its arrival time, "Then … · 9m" for the following train
+  (a static compact minute readout, not a second live countdown), "Updated … ago"
+  (orange with a warning icon when the data may be out of date), "Until 9:41"
   (when it ends) and a small Refresh button. Offline: "Can't update · showing data from … ago";
   no trains: "No trains predicted"; ended: "Live Activity ended · open PATH Stat to restart".
   **Dynamic Island**: compact = line colour + destination and the countdown; minimal = the
   countdown (a tram when there is none); expanded = headsign, big countdown, following train,
   freshness and Refresh. Tapping opens the app on the trip (`pathstat://trip?...`).
-- **Start it** from the main screen ("Start Live Activity", or "Switch to this trip" when another
+- **Start it** from the main screen ("Track on Lock Screen", or "Switch to this trip" when another
   trip is live; "Stop Live Activity" ends it), from a favourite's long-press menu, or with
   Shortcuts / Siri / Spotlight / the Action Button: "PATH Stat home to 33rd" / "Start PATH Stat
   Grove Street to 33rd" (Grove St → 33rd St), "Track my PATH Stat train" / "Start PATH Stat

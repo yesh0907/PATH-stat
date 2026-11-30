@@ -244,6 +244,7 @@ final class InteractionUITests: PATHStatUITestCase {
         XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
         let button = element(app, "live-activity-button")
         XCTAssertTrue(button.waitForExistence(timeout: timeout))
+        XCTAssertEqual(button.label, "Track on Lock Screen")
         scroll(app, until: button, direction: .up)
         button.tap()
 

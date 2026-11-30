@@ -1046,7 +1046,7 @@ private struct FreshnessCaption: View {
 
 // MARK: - Live Activity strip
 
-/// The compact Live Activity row inside the next-train card: follow / on Lock Screen / switch,
+/// The compact Live Activity row inside the next-train card: track / on Lock Screen / switch,
 /// or the Settings hint when activities are off.
 struct LiveActivityStrip: View {
     let controller: LiveActivityController
@@ -1113,7 +1113,7 @@ struct LiveActivityStrip: View {
             }
         } else if controller.areActivitiesEnabled {
             Button(action: start) {
-                Label("Follow on Lock Screen", systemImage: "platter.filled.bottom.iphone")
+                Label("Track on Lock Screen", systemImage: "platter.filled.bottom.iphone")
                     .font(.subheadline.weight(.semibold))
             }
             .buttonStyle(.borderless)
