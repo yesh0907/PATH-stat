@@ -5,7 +5,7 @@ import WidgetKit
 
 struct NextTrainEntry: TimelineEntry {
     let state: WidgetEntryState
-    /// "Smart (based on location)" was configured but no location fix was available.
+    /// "Smart routing" was configured but no location fix was available.
     var locationUnavailable = false
 
     var date: Date { state.date }
@@ -23,7 +23,7 @@ struct NextTrainProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: ConfigurationAppIntent, in context: Context) async -> NextTrainEntry {
         // Gallery / quick snapshot: sample data, no location or network.
-        let trip = WidgetTripResolver.resolve(configuration.choice, location: nil, lastNearestStation: TripStore.shared.lastNearestStation).trip
+        let trip = WidgetTripResolver.resolve(configuration.choice, location: nil, lastNearestStation: TripStore.shared.lastNearestStation, favorites: TripStore.shared.favoriteStations).trip
         let now = Date.now
         let state = WidgetTimeline.make(trip: trip, snapshot: .sampleTrains(now: now), fetchFailed: false, now: now).entries[0]
         return NextTrainEntry(state: state)
@@ -31,7 +31,7 @@ struct NextTrainProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<NextTrainEntry> {
         let location = configuration.mode == .nearest ? await OneShotLocation.current() : nil
-        let resolution = WidgetTripResolver.resolve(configuration.choice, location: location, lastNearestStation: TripStore.shared.lastNearestStation)
+        let resolution = WidgetTripResolver.resolve(configuration.choice, location: location, lastNearestStation: TripStore.shared.lastNearestStation, favorites: TripStore.shared.favoriteStations)
         // Remember the fresh fix (a station code, never coordinates) for snapshots and
         // smart-mode timelines that can't get a location of their own.
         if let nearest = resolution.nearestStation {
@@ -85,7 +85,7 @@ struct NextTrainWidget: Widget {
             NextTrainWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("Next PATH train")
-        .description("Next PATH arrival times with a minutes countdown — smart, based on your location, or for a saved trip or any station.")
+        .description("Next PATH arrival times with a minutes countdown — smart routing from your location, or to or from any station.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline, .accessoryCircular])
     }
 }

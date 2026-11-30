@@ -28,7 +28,7 @@ iPhone and press Run again. Your settings and widgets are kept.
    - Lock Screen (long-press the Lock Screen → **Customize** → **Lock Screen**): **inline**,
      **rectangular** and **circular**.
 3. Edit each widget (long-press → **Edit Widget**) and set the trip to
-   **Smart (based on location)**. This is the default.
+   **Smart routing**. This is the default.
 4. Allow location for the widget: if iOS asks, allow it. Otherwise go to
    **Settings → Privacy & Security → Location Services → PATH Stat** and pick
    **While Using the App or Widgets**.

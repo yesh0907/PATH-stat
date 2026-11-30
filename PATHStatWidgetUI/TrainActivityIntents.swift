@@ -66,7 +66,10 @@ struct StartSmartTrainActivityIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await startTrainActivity(trip: TripPlanner.smartTrip(nearest: TripStore.shared.lastNearestStation))
+        try await startTrainActivity(trip: TripPlanner.widgetSmartTrip(
+            nearest: TripStore.shared.lastNearestStation,
+            favorites: TripStore.shared.favoriteStations
+        ))
     }
 }
 

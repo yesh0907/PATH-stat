@@ -10,10 +10,20 @@ Group `group.com.yesh0907.PATHStat` (`TripStore.shared`, `SnapshotCache.shared`)
 The smart trip rule (`TripPlanner.smartTrip`): at/without Grove St → Grove St → 33rd St;
 everywhere else → home to Grove St (23rd St keeps the "Going home" preset name). The app
 remembers the nearest station of the last fix as `TripStore.lastNearestStation` in the App
-Group store — a station code only, never coordinates; the widget's "Smart (based on location)"
+Group store — a station code only, never coordinates; the widget's "Smart routing"
 mode (the default, raw value `nearest`) uses it when it can't get a fix, and the
 "Next PATH train" App Shortcut (`StartSmartTrainActivityIntent`) always uses it (an intent
-doesn't request a fix). Favorites are named destination stations (`FavoriteStation`, seeded
+doesn't request a fix), resolving through `TripPlanner.widgetSmartTrip` like the smart widget.
+
+The widget's smart mode and the smart Live Activity use `TripPlanner.widgetSmartTrip` (the app's
+`smartTrip` is unchanged): at/without Grove St it goes to the first reachable non-home favorite
+(normally `Grove St → Work`), else 33rd St; elsewhere home, named for the Home nickname. The
+widget's other modes are `To station` (Grove St → station) and `From station` (station → Grove St)
+with one favorites-first picker (`TripPlanner.widgetStationOptions`); an unset or invalid station
+falls back to the smart routing trip at Grove St. Legacy saved/custom widget configurations are not
+migrated. Small and rectangular widgets show `trip.title`.
+
+Favorites are named destination stations (`FavoriteStation`, seeded
 with `Home = Grove St` and `Work = 23rd St`, migrated from legacy route favorites / station
 presets in `TripStore` while preserving the implicit `Work` default when the old preset key
 is absent). There is no Favorites section below the board; instead, favorites live in the

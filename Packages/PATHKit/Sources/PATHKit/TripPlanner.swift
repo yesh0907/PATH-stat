@@ -1,6 +1,11 @@
 import CoreLocation
 import Foundation
 
+/// Direction of a fixed-station widget relative to Grove St.
+public enum WidgetStationDirection: Sendable, Hashable {
+    case to, from
+}
+
 /// Picks which trip to show when the app opens and which destinations appear in quick picks.
 public enum TripPlanner {
     public static let homeStation: StationCode = .groveStreet
@@ -12,6 +17,61 @@ public enum TripPlanner {
     public static func smartTrip(nearest: StationCode?) -> Trip {
         guard let nearest, nearest != homeStation else { return .groveTo33rd }
         return Trip.route(from: nearest, to: homeStation)
+    }
+
+    /// The widget's smart trip. At (or without) Grove St: Grove St to the first reachable
+    /// non-home favorite in favorite order, named for it ("Grove St → Work"), else
+    /// Grove St → 33rd St. Elsewhere: the way home, named for the Home favorite's nickname.
+    public static func widgetSmartTrip(nearest: StationCode?, favorites: [FavoriteStation]) -> Trip {
+        guard let nearest, nearest != homeStation else {
+            let homeShort = StationCatalog.station(homeStation).shortName
+            if let favorite = favorites.first(where: { $0.station != homeStation && $0.isReachable(from: homeStation) }) {
+                return Trip(origin: homeStation, destination: favorite.station, name: "\(homeShort) → \(favorite.displayName)")
+            }
+            return .groveTo33rd
+        }
+        guard let home = favorites.first(where: { $0.station == homeStation }) else {
+            return Trip.route(from: nearest, to: homeStation)
+        }
+        return homeTrip(from: nearest, favorite: home)
+    }
+
+    /// Grove St → `station`, named for its favorite nickname; nil when `station` is Grove St
+    /// or no line serves the pair.
+    public static func widgetToStationTrip(_ station: StationCode, favorites: [FavoriteStation]) -> Trip? {
+        guard station != homeStation, !StationCatalog.lines(serving: homeStation, to: station).isEmpty else { return nil }
+        let homeShort = StationCatalog.station(homeStation).shortName
+        let name = favorites.first { $0.station == station }?.nickname.map { "\(homeShort) → \($0)" }
+        return Trip(origin: homeStation, destination: station, name: name)
+    }
+
+    /// `station` → Grove St, named for the Home favorite; nil when `station` is Grove St
+    /// or no line serves the pair.
+    public static func widgetFromStationTrip(_ station: StationCode, favorites: [FavoriteStation]) -> Trip? {
+        guard station != homeStation, !StationCatalog.lines(serving: station, to: homeStation).isEmpty else { return nil }
+        guard let home = favorites.first(where: { $0.station == homeStation }) else {
+            return Trip.route(from: station, to: homeStation)
+        }
+        return homeTrip(from: station, favorite: home)
+    }
+
+    /// Stations offered by the widget's station picker: favorites first (favorite order), then
+    /// every other station, deduplicated, Grove St excluded. `.toStation` keeps stations served
+    /// from Grove St, `.fromStation` those serving Grove St; `nil` (mode unknown) keeps either.
+    /// (Catalog connectivity is currently symmetric, but the modes stay distinct.)
+    public static func widgetStationOptions(direction: WidgetStationDirection?, favorites: [FavoriteStation]) -> [StationCode] {
+        func isValid(_ code: StationCode) -> Bool {
+            let to = !StationCatalog.lines(serving: homeStation, to: code).isEmpty
+            let from = !StationCatalog.lines(serving: code, to: homeStation).isEmpty
+            switch direction {
+            case .to: return to
+            case .from: return from
+            case nil: return to || from
+            }
+        }
+        var seen: Set<StationCode> = []
+        return (favorites.map(\.station) + StationCatalog.all.map(\.code))
+            .filter { $0 != homeStation && isValid($0) && seen.insert($0).inserted }
     }
 
     /// The closest station to `location`.
@@ -27,7 +87,7 @@ public enum TripPlanner {
     }
 
     /// The two one-tap destinations for the direction control:
-    /// 1. Directly reachable favourites come first, in the user's favourite order (up to 2 slots).
+    /// 1. Directly reachable favorites come first, in the user's favorite order (up to 2 slots).
     /// 2. Any remaining slots are filled with smart picks: at Grove St `33rd St` then `WTC`;
     ///    elsewhere `Home` (Grove St), then `33rd St`, then `WTC`, then the station's first
     ///    reachable terminus / stop option.
@@ -78,7 +138,7 @@ public enum TripPlanner {
         return (options.termini.first ?? options.otherStops.first)!.destination
     }
 
-    /// Trips for widget configuration and App Shortcuts, derived from the user's favourite
+    /// Trips for the Live Activity intents and App Shortcuts, derived from the user's favorite
     /// destination stations (using their nicknames where set) plus the core commute routes.
     public static func suggestedTrips(
         favorites: [FavoriteStation],
@@ -94,7 +154,7 @@ public enum TripPlanner {
 
         let homeShort = StationCatalog.station(homeStation).shortName
 
-        // Trips from Home (Grove St) to each reachable favourite, carrying its nickname.
+        // Trips from Home (Grove St) to each reachable favorite, carrying its nickname.
         for favorite in favorites where favorite.station != homeStation {
             guard favorite.isReachable(from: homeStation) else { continue }
             let name = favorite.nickname.map { "\(homeShort) → \($0)" }
@@ -107,7 +167,7 @@ public enum TripPlanner {
             append(homeTrip(from: workStation, favorite: homeFavorite))
         }
 
-        // If the rider was last near another station, offer a one-tap trip to each reachable favourite.
+        // If the rider was last near another station, offer a one-tap trip to each reachable favorite.
         if let origin = lastNearestStation, origin != homeStation {
             let originShort = StationCatalog.station(origin).shortName
             for favorite in favorites where favorite.station != origin {
@@ -121,7 +181,7 @@ public enum TripPlanner {
             }
         }
 
-        // Always keep the core commute routes available even if favourites are customised.
+        // Always keep the core commute routes available even if favorites are customised.
         for preset in Trip.presets {
             append(preset)
         }

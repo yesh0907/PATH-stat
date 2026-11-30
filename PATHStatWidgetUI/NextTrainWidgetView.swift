@@ -35,10 +35,7 @@ extension WidgetEntryState {
     var next: TrainArrival? { trains.first }
     var following: TrainArrival? { trains.dropFirst().first }
     var destinationName: String { StationCatalog.station(trip.destination).shortName }
-    /// "Grove St → 33rd St" (the trip's name, if any, is too long for small widgets).
-    var shortTitle: String {
-        "\(StationCatalog.station(trip.origin).shortName) → \(destinationName)"
-    }
+    var shortTitle: String { trip.title }
 }
 
 extension TrainArrival {

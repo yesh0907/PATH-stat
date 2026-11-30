@@ -11,6 +11,8 @@ enum WidgetSampleState: String, CaseIterable, Sendable {
     case unavailable
     case noTrains
 
+    static let defaultTrip = TripPlanner.widgetSmartTrip(nearest: .groveStreet, favorites: FavoriteStation.defaults)
+
     /// Age of the sample snapshot's `fetchedAt` at `now`.
     var fetchedAgo: TimeInterval {
         switch self {
@@ -21,7 +23,7 @@ enum WidgetSampleState: String, CaseIterable, Sendable {
     }
 
     /// The timeline `WidgetTimeline.make` builds for this state at `now`.
-    func timeline(trip: Trip = .groveTo33rd, now: Date) -> (entries: [WidgetEntryState], reloadAt: Date) {
+    func timeline(trip: Trip = WidgetSampleState.defaultTrip, now: Date) -> (entries: [WidgetEntryState], reloadAt: Date) {
         let snapshot: PATHSnapshot?
         switch self {
         case .unavailable:
@@ -38,7 +40,7 @@ enum WidgetSampleState: String, CaseIterable, Sendable {
     }
 
     /// The first entry of `timeline(trip:now:)`.
-    func entry(trip: Trip = .groveTo33rd, now: Date) -> WidgetEntryState {
+    func entry(trip: Trip = WidgetSampleState.defaultTrip, now: Date) -> WidgetEntryState {
         timeline(trip: trip, now: now).entries[0]
     }
 

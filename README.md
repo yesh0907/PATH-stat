@@ -66,10 +66,11 @@ On the Home Screen: `docs/screenshots/phase3/home-screen-widgets.png`, captured 
 - **"Next PATH train"** widget (`PATHStatWidget` extension) in **small** and **medium** on the
   Home Screen, and **rectangular**, **inline** and **circular** on the Lock Screen. Tapping it
   opens the app on that trip (`pathstat://trip?...`).
-- **Configuration** (long-press → Edit Widget): *Saved trip* (your favourites, default Grove St
-  → 33rd St), *Station & destination* (destinations limited to stations on one line from the
-  chosen station), or *Nearest station* (a one-shot location fix when location is allowed for
-  the app and widgets; otherwise Grove St → 33rd St with "Location unavailable").
+- **Configuration** (long-press → Edit Widget): *Smart routing* (the default: a one-shot location
+  fix when location is allowed for the app and widgets, else the last known nearest station;
+  at Grove St it shows Grove St → your first favorite, e.g. "Grove St → Work", elsewhere the way
+  home), *To station* (Grove St → the chosen station) or *From station* (the chosen station →
+  Grove St). The station picker lists favorites first, and favorite nicknames name the trip.
 - **Shows** the trip, line colour and headsign, the arrival clock time, a whole-minutes
   countdown ("in N min" / "due" / "now"), the following train(s) and "Updated … ago".
 - **States**: no trains ("No trains predicted · Service may be suspended"), stale data (orange

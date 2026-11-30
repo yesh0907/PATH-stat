@@ -284,51 +284,147 @@ struct ReloadThrottleTests {
 
 @Suite("WidgetTripResolver")
 struct WidgetTripResolverTests {
-    @Test func savedTrip() {
-        #expect(WidgetTripResolver.resolve(.savedTrip(.goingHome), location: nil).trip == .goingHome)
-        let none = WidgetTripResolver.resolve(.savedTrip(nil), location: nil)
-        #expect(none == .init(trip: .groveTo33rd, locationUnavailable: false))
+    @Test func toStation() {
+        let work = WidgetTripResolver.resolve(
+            .toStation(.twentyThirdStreet), location: nil, favorites: FavoriteStation.defaults
+        ).trip
+        #expect(work.origin == .groveStreet && work.destination == .twentyThirdStreet)
+        #expect(work.title == "Grove St → Work")
+        let plain = WidgetTripResolver.resolve(.toStation(.hoboken), location: nil, favorites: FavoriteStation.defaults).trip
+        #expect(plain == Trip(origin: .groveStreet, destination: .hoboken))
+        #expect(plain.title == "Grove St → Hoboken")
     }
 
-    @Test func customRoute() {
-        #expect(WidgetTripResolver.resolve(.custom(from: .hoboken, to: .worldTradeCenter), location: nil).trip
-            == Trip(origin: .hoboken, destination: .worldTradeCenter))
-        // Matches a preset → keeps its name.
-        #expect(WidgetTripResolver.resolve(.custom(from: .twentyThirdStreet, to: .groveStreet), location: nil).trip == .goingHome)
+    @Test func fromStation() {
+        #expect(
+            WidgetTripResolver.resolve(
+                .fromStation(.twentyThirdStreet), location: nil, favorites: FavoriteStation.defaults
+            ).trip == .goingHome
+        )
+        let renamed = WidgetTripResolver.resolve(
+            .fromStation(.twentyThirdStreet), location: nil,
+            favorites: [FavoriteStation(station: .groveStreet, nickname: "Apartment")]
+        ).trip
+        #expect(renamed.title == "23rd St → Apartment")
+        let hoboken = WidgetTripResolver.resolve(
+            .fromStation(.hoboken), location: nil, favorites: FavoriteStation.defaults
+        ).trip
+        #expect(hoboken.origin == .hoboken && hoboken.destination == .groveStreet)
     }
 
-    @Test func customUnservedFallsBack() {
+    @Test func invalidStationFallsBack() {
         for choice in [
-            WidgetTripChoice.custom(from: .hoboken, to: .newark),
-            .custom(from: .groveStreet, to: .groveStreet),
-            .custom(from: nil, to: .groveStreet),
-            .custom(from: .groveStreet, to: nil),
+            WidgetTripChoice.toStation(nil), .toStation(.groveStreet),
+            .fromStation(nil), .fromStation(.groveStreet),
         ] {
-            #expect(WidgetTripResolver.resolve(choice, location: nil) == .init(trip: .groveTo33rd))
+            let trip = WidgetTripResolver.resolve(
+                choice, location: nil, favorites: FavoriteStation.defaults
+            ).trip
+            #expect(trip.title == "Grove St → Work" && trip.destination == .twentyThirdStreet)
         }
     }
 
     @Test func smart() {
-        let none = WidgetTripResolver.resolve(.smart, location: nil)
-        #expect(none == .init(trip: .groveTo33rd, locationUnavailable: true))
+        let none = WidgetTripResolver.resolve(
+            .smart, location: nil, favorites: FavoriteStation.defaults
+        )
+        #expect(none.trip.title == "Grove St → Work")
+        #expect(none.trip.destination == .twentyThirdStreet)
+        #expect(none.locationUnavailable)
 
-        let near23rd = WidgetTripResolver.resolve(.smart, location: StationCatalog.station(.twentyThirdStreet).location)
+        let near23rd = WidgetTripResolver.resolve(
+            .smart,
+            location: StationCatalog.station(.twentyThirdStreet).location,
+            favorites: FavoriteStation.defaults
+        )
         #expect(near23rd == .init(trip: .goingHome, nearestStation: .twentyThirdStreet))
 
-        let nearGrove = WidgetTripResolver.resolve(.smart, location: StationCatalog.station(.groveStreet).location)
-        #expect(nearGrove.trip == .groveTo33rd)
+        let nearGrove = WidgetTripResolver.resolve(
+            .smart,
+            location: StationCatalog.station(.groveStreet).location,
+            favorites: FavoriteStation.defaults
+        )
+        #expect(nearGrove.trip.title == "Grove St → Work")
         #expect(nearGrove.locationUnavailable == false)
         #expect(nearGrove.nearestStation == .groveStreet)
 
-        // No fix, but the app remembered a nearest station: smart trip for it, not unavailable.
-        let stored = WidgetTripResolver.resolve(.smart, location: nil, lastNearestStation: .hoboken)
-        #expect(stored == .init(trip: Trip(origin: .hoboken, destination: .groveStreet)))
+        // No fix, but the app remembered a nearest station: its trip, not unavailable.
+        let stored = WidgetTripResolver.resolve(
+            .smart, location: nil, lastNearestStation: .hoboken, favorites: FavoriteStation.defaults
+        )
+        #expect(stored.trip.origin == .hoboken && stored.trip.destination == .groveStreet)
+        #expect(!stored.locationUnavailable)
         // A fresh fix wins over the stored one.
         let fresh = WidgetTripResolver.resolve(
             .smart,
             location: StationCatalog.station(.twentyThirdStreet).location,
-            lastNearestStation: .hoboken
+            lastNearestStation: .hoboken,
+            favorites: FavoriteStation.defaults
         )
         #expect(fresh.trip == .goingHome)
+    }
+
+    @Test func smartFavoriteVariants() {
+        #expect(TripPlanner.widgetSmartTrip(nearest: .groveStreet, favorites: []) == .groveTo33rd)
+        #expect(TripPlanner.widgetSmartTrip(nearest: nil, favorites: [.home]) == .groveTo33rd)
+        let ordered = [FavoriteStation.home, FavoriteStation(station: .hoboken, nickname: "Gym"), .work]
+        #expect(TripPlanner.widgetSmartTrip(nearest: .groveStreet, favorites: ordered).title == "Grove St → Gym")
+        let apartment = [FavoriteStation(station: .groveStreet, nickname: "Apartment"), .work]
+        #expect(TripPlanner.widgetSmartTrip(nearest: .twentyThirdStreet, favorites: apartment).title == "23rd St → Apartment")
+        #expect(TripPlanner.widgetSmartTrip(nearest: .hoboken, favorites: [.work]) == Trip(origin: .hoboken, destination: .groveStreet))
+    }
+
+    @Test func unreachableOrHomeOnlyFavoritesFallBack() {
+        // Home-only and a favorite that is Grove St itself: nothing to go to → 33rd St.
+        #expect(TripPlanner.widgetSmartTrip(nearest: .groveStreet, favorites: [.home]) == .groveTo33rd)
+        let onlyHome = [FavoriteStation(station: .groveStreet, nickname: "Apartment")]
+        #expect(TripPlanner.widgetSmartTrip(nearest: nil, favorites: onlyHome) == .groveTo33rd)
+        // Home skipped, next reachable favorite wins.
+        let skipped = TripPlanner.widgetSmartTrip(nearest: .groveStreet, favorites: [.home, FavoriteStation(station: .hoboken, nickname: nil)])
+        #expect(skipped.destination == .hoboken)
+    }
+
+    @Test func fromStationWithoutHomeFavorite() {
+        let trip = WidgetTripResolver.resolve(.fromStation(.hoboken), location: nil, favorites: [.work]).trip
+        #expect(trip == Trip(origin: .hoboken, destination: .groveStreet))
+        #expect(WidgetTripResolver.resolve(.fromStation(.twentyThirdStreet), location: nil, favorites: []).trip == .goingHome)
+    }
+
+    @Test func toStationFavoriteWithoutNickname() {
+        let favorites = [FavoriteStation(station: .hoboken, nickname: nil)]
+        let trip = WidgetTripResolver.resolve(.toStation(.hoboken), location: nil, favorites: favorites).trip
+        #expect(trip.name == nil && trip.title == "Grove St → Hoboken")
+    }
+
+    @Test func stationOptions() {
+        let favorites = [FavoriteStation(station: .hoboken, nickname: "Gym"), .home, .work,
+                         FavoriteStation(station: .hoboken, nickname: "Dup")]
+        for direction in [WidgetStationDirection.to, .from, nil] {
+            let options = TripPlanner.widgetStationOptions(direction: direction, favorites: favorites)
+            #expect(Array(options.prefix(2)) == [.hoboken, .twentyThirdStreet])
+            #expect(!options.contains(.groveStreet))
+            #expect(Set(options).count == options.count)
+        }
+        let to = TripPlanner.widgetStationOptions(direction: .to, favorites: [])
+        #expect(to.allSatisfy { !StationCatalog.lines(serving: .groveStreet, to: $0).isEmpty })
+        let from = TripPlanner.widgetStationOptions(direction: .from, favorites: [])
+        #expect(from.allSatisfy { !StationCatalog.lines(serving: $0, to: .groveStreet).isEmpty })
+    }
+
+    @Test func headsignStaysFeedTruth() {
+        let trip = TripPlanner.widgetSmartTrip(nearest: .groveStreet, favorites: FavoriteStation.defaults)
+        #expect(trip.title == "Grove St → Work")
+        #expect(trip.destination == .twentyThirdStreet)
+    }
+}
+
+@Suite("Widget default trip")
+struct WidgetDefaultTripTests {
+    @Test func groveSmartDefaultHasSampleTrains() {
+        let trip = TripPlanner.widgetSmartTrip(nearest: .groveStreet, favorites: FavoriteStation.defaults)
+        let now = Date.now
+        let entry = WidgetTimeline.make(trip: trip, snapshot: .sampleTrains(now: now), fetchFailed: false, now: now).entries[0]
+        #expect(trip.title == "Grove St → Work")
+        #expect(entry.trains.first != nil)
     }
 }

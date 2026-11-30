@@ -4,23 +4,23 @@ import WidgetKit
 
 /// How the widget chooses its trip.
 enum TripMode: String, AppEnum {
-    case savedTrip
-    case custom
     case nearest
+    case toStation
+    case fromStation
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "Trip" }
 
     static var caseDisplayRepresentations: [TripMode: DisplayRepresentation] {
         [
-            .nearest: "Smart (based on location)",
-            .savedTrip: "Saved trip",
-            .custom: "Station & destination",
+            .nearest: "Smart routing",
+            .toStation: "To station",
+            .fromStation: "From station",
         ]
     }
 }
 
-/// Configuration for the "Next PATH train" widget. Only the parameters relevant to `mode`
-/// are shown (see `parameterSummary`).
+/// Configuration for the "Next PATH train" widget. The station is shown only for the
+/// To / From modes (see `parameterSummary`).
 struct ConfigurationAppIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource { "Next PATH train" }
     static var description: IntentDescription { "Shows the next PATH trains for a trip." }
@@ -28,58 +28,48 @@ struct ConfigurationAppIntent: WidgetConfigurationIntent {
     @Parameter(title: "Show", default: .nearest)
     var mode: TripMode
 
-    @Parameter(title: "Trip")
-    var trip: TripEntity?
-
-    @Parameter(title: "Station")
-    var origin: StationEntity?
-
-    @Parameter(title: "Destination", optionsProvider: DestinationOptionsProvider())
-    var destination: StationEntity?
+    @Parameter(title: "Station", optionsProvider: WidgetStationOptionsProvider())
+    var station: StationEntity?
 
     static var parameterSummary: some ParameterSummary {
-        When(\.$mode, .equalTo, .savedTrip) {
-            Summary("\(\.$mode): \(\.$trip)")
+        When(\.$mode, .equalTo, .nearest) {
+            Summary("\(\.$mode)")
         } otherwise: {
-            When(\.$mode, .equalTo, .custom) {
-                Summary("\(\.$mode): \(\.$origin) to \(\.$destination)")
-            } otherwise: {
-                Summary("\(\.$mode)")
-            }
+            Summary("\(\.$mode): \(\.$station)")
         }
     }
 
     init() {}
 
-    init(mode: TripMode, trip: Trip? = nil, origin: StationCode? = nil, destination: StationCode? = nil) {
+    init(mode: TripMode, station: StationCode? = nil) {
         self.mode = mode
-        self.trip = trip.map(TripEntity.init)
-        self.origin = origin.map(StationEntity.init)
-        self.destination = destination.map(StationEntity.init)
+        self.station = station.map(StationEntity.init)
     }
 
     /// The PATHKit choice this configuration describes.
     var choice: WidgetTripChoice {
         switch mode {
-        case .savedTrip: .savedTrip(trip?.trip)
-        case .custom: .custom(from: origin?.code, to: destination?.code)
         case .nearest: .smart
+        case .toStation: .toStation(station?.code)
+        case .fromStation: .fromStation(station?.code)
         }
     }
 }
 
-/// Destinations reachable on one line from the chosen station (all stations until one is chosen).
-struct DestinationOptionsProvider: DynamicOptionsProvider {
-    @IntentParameterDependency<ConfigurationAppIntent>(\.$origin)
+/// Favorite stations first (in favorite order), then every other station, all with a direct
+/// line in the chosen direction (either direction while the mode is unavailable); Grove St is
+/// left out.
+struct WidgetStationOptionsProvider: DynamicOptionsProvider {
+    @IntentParameterDependency<ConfigurationAppIntent>(\.$mode)
     var intent
 
     func results() async throws -> [StationEntity] {
-        guard let origin = intent?.origin.code else {
-            return StationCatalog.all.map { StationEntity($0.code) }
+        let direction: WidgetStationDirection? = switch intent?.mode {
+        case .toStation: .to
+        case .fromStation: .from
+        default: nil
         }
-        return StationCatalog.all
-            .map(\.code)
-            .filter { !StationCatalog.lines(serving: origin, to: $0).isEmpty }
+        return TripPlanner.widgetStationOptions(direction: direction, favorites: TripStore.shared.favoriteStations)
             .map(StationEntity.init)
     }
 }
