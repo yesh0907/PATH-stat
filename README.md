@@ -32,7 +32,7 @@ the main app screen.
 
 ### Smart default trip (`TripPlanner.defaultTrip`)
 
-The app opens on `defaultTrip(location: nil, lastTrip:)`. Each fresh location fix (one-shot, at
+The app opens on `defaultTrip(location:lastTrip:favorites:)`. Each fresh location fix (one-shot, at
 launch and on returning to the foreground) and each authorization change re-applies the default,
 until you pick something yourself this session:
 
