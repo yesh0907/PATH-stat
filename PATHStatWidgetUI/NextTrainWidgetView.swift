@@ -44,7 +44,10 @@ extension TrainArrival {
     /// "Train to 33rd Street, Journal Square–33rd St line, arrives 8:42 PM" (no countdown: the
     /// Live Activity, which uses this, speaks clock times only).
     var widgetAccessibilityLabel: String {
-        "Train to \(widgetHeadsign), \(line?.displayName ?? "PATH") line, arrives \(arrival.formatted(date: .omitted, time: .shortened))"
+        if isScheduled {
+            return "Scheduled train to \(widgetHeadsign), departs \(arrival.formatted(date: .omitted, time: .shortened)), no real-time status"
+        }
+        return "Train to \(widgetHeadsign), \(line?.displayName ?? "PATH") line, arrives \(arrival.formatted(date: .omitted, time: .shortened))"
     }
 }
 

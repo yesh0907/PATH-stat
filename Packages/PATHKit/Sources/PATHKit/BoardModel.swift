@@ -63,10 +63,33 @@ public final class BoardModel {
     }
 
     public func nextScheduledDeparture(toward destination: StationCode, now: Date) -> Date? {
+        guard let schedule = fallbackSchedule(toward: destination, now: now) else { return nil }
+        return schedule.nextDeparture(for: Trip.route(from: trip.origin, to: destination), after: now)
+    }
+
+    /// Up to two timetable trains standing in for the realtime board, matching the Live
+    /// Activity: non-empty only when `nextScheduledDeparture` is (an empty realtime board, or
+    /// no board after a failed fetch). The board shows two as its Next and Following cards.
+    public func scheduledTrains(toward destination: StationCode, now: Date) -> [TrainArrival] {
+        guard let schedule = fallbackSchedule(toward: destination, now: now) else { return [] }
+        return schedule.scheduledTrains(for: Trip.route(from: trip.origin, to: destination), after: now, limit: 2)
+    }
+
+    /// The timetable when realtime has nothing to show toward `destination`, else nil.
+    private func fallbackSchedule(toward destination: StationCode, now: Date) -> TrainSchedule? {
         guard let schedule else { return nil }
         let live = board(toward: destination, now: now)
-        guard live?.trains.isEmpty ?? (errorMessage != nil) else { return nil }
-        return schedule.nextDeparture(for: Trip.route(from: trip.origin, to: destination), after: now)
+        return live?.trains.isEmpty ?? (errorMessage != nil) ? schedule : nil
+    }
+
+    /// The scheduled train for the following slot when the realtime board lists exactly one
+    /// train (`ScheduledFollowing`); nil with no timetable, no match, or two or more realtime trains.
+    public func scheduledFollowing(toward destination: StationCode, now: Date) -> TrainArrival? {
+        guard let schedule, let trains = board(toward: destination, now: now)?.trains,
+              trains.count == 1, let next = trains.first else { return nil }
+        let route = Trip.route(from: trip.origin, to: destination)
+        return schedule.followingDeparture(for: route, after: next.arrival, now: now)
+            .map { TrainArrival.scheduled(trip: route, departure: $0) }
     }
 
     public func refreshSchedule() async {

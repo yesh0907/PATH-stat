@@ -25,6 +25,12 @@ enum TrainActivities {
         return value > 0 ? value : TrainActivityPlanner.defaultDuration
     }
 
+    /// The cached timetable (never downloaded here: the app refreshes it daily while active), so
+    /// a tracked trip keeps its scheduled trains when realtime data is absent.
+    nonisolated private static func cachedSchedule() async -> TrainSchedule? {
+        await ScheduleRepository.shared.cachedSchedule()
+    }
+
     static var areActivitiesEnabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
     nonisolated private static var running: [Activity<TrainActivityAttributes>] {
@@ -40,7 +46,8 @@ enum TrainActivities {
         await endAll()
         let now = Date.now
         let state = TrainActivityPlanner.state(
-            trip: trip, snapshot: snapshot, fetchFailed: fetchFailed, now: now, endsAt: now.addingTimeInterval(duration)
+            trip: trip, snapshot: snapshot, fetchFailed: fetchFailed, schedule: await cachedSchedule(),
+            now: now, endsAt: now.addingTimeInterval(duration)
         )
         do {
             let activity = try Activity.request(
@@ -60,10 +67,12 @@ enum TrainActivities {
     /// Re-plans every running activity from `snapshot`. Past its `endsAt` an activity ends
     /// with `.ended` content and stays on screen for `dismissAfterEnd`; unchanged content is skipped.
     nonisolated static func update(snapshot: PATHSnapshot?, fetchFailed: Bool, now: Date = .now) async {
+        let schedule = await cachedSchedule()
         for activity in running {
             let old = activity.content.state
             let state = TrainActivityPlanner.state(
-                trip: activity.attributes.trip, snapshot: snapshot, fetchFailed: fetchFailed, now: now, endsAt: old.endsAt
+                trip: activity.attributes.trip, snapshot: snapshot, fetchFailed: fetchFailed, schedule: schedule,
+                now: now, endsAt: old.endsAt
             )
             if now >= old.endsAt {
                 await activity.end(

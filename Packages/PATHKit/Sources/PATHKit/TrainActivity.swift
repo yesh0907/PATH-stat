@@ -58,6 +58,10 @@ public enum TrainActivityPlanner {
 
     /// - `trains`: `snapshot.departures(at: trip.origin, toward: trip.destination, now:)` with
     ///   departure (`arrival + departedGrace`) after `now`, first `maxTrains`.
+    /// - Timetable (`schedule`, only before `endsAt`): with exactly one realtime train, the
+    ///   scheduled following departure (`ScheduledFollowing`) is appended; with none, the next
+    ///   two scheduled departures stand in, so tracking continues when realtime data is absent.
+    ///   These trains have `isScheduled == true`.
     /// - `status`: `.ended` from `endsAt`; else `.offline` without a snapshot or when
     ///   `fetchFailed`; else `.live`.
     /// - `staleAt`: the earliest of the first train's departure, `fetchedAt + staleAfter` and
@@ -66,17 +70,28 @@ public enum TrainActivityPlanner {
         trip: Trip,
         snapshot: PATHSnapshot?,
         fetchFailed: Bool,
+        schedule: TrainSchedule? = nil,
         now: Date,
         endsAt: Date
     ) -> TrainActivityState {
         let grace = DepartureBoard.departedGrace
-        let trains = snapshot.map { snapshot in
+        var trains = snapshot.map { snapshot in
             Array(
                 snapshot.departures(at: trip.origin, toward: trip.destination, now: now).trains
                     .filter { $0.arrival.addingTimeInterval(grace) > now }
                     .prefix(maxTrains)
             )
         } ?? []
+
+        if let schedule, now < endsAt {
+            if let next = trains.first, trains.count == 1 {
+                if let departure = schedule.followingDeparture(for: trip, after: next.arrival, now: now) {
+                    trains.append(.scheduled(trip: trip, departure: departure))
+                }
+            } else if trains.isEmpty {
+                trains = schedule.scheduledTrains(for: trip, after: now.addingTimeInterval(-grace), limit: 2)
+            }
+        }
 
         let status: TrainActivityState.Status = if now >= endsAt {
             .ended

@@ -26,7 +26,28 @@ final class LiveActivityGalleryUITests: XCTestCase {
     @MainActor func testRolledOver() { check("rolledOver", expecting: "Updated") }
     @MainActor func testStale() { check("stale", expecting: "Updated") }
     @MainActor func testOffline() { check("offline", expecting: "Can't update") }
+    @MainActor func testScheduledFollowingIsMarkedScheduled() {
+        check("scheduledFollowing", expecting: "Updated")
+        assertScheduledRow("scheduledFollowing", prefix: "Then:")
+    }
+    @MainActor func testScheduledOnlyIsMarkedScheduled() {
+        check("scheduledOnly", expecting: "Scheduled train to World Trade Center")
+        assertScheduledRow("scheduledOnly", prefix: "Next:")
+    }
     @MainActor func testEnded() { check("ended", expecting: "Live Activity ended") }
+
+    @MainActor
+    private func assertScheduledRow(_ state: String, prefix: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-LiveActivityGallery", state]
+        app.launch()
+        let lockScreen = element(app, "live-activity-lockscreen")
+        XCTAssertTrue(lockScreen.waitForExistence(timeout: timeout))
+        let row = lockScreen.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", prefix, "Scheduled train to World Trade Center")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: timeout), "Lock Screen \(prefix) row should be marked scheduled for \(state)")
+        XCTAssertTrue(row.label.contains("no real-time status"), row.label)
+    }
 
     @MainActor
     private func check(_ state: String, expecting text: String) {

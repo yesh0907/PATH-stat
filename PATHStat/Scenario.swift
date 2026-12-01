@@ -64,6 +64,9 @@ enum Scenario: String, CaseIterable, Sendable {
     /// Like `trains`, but one run per line: Grove St → WTC has exactly one train,
     /// so the following-train placeholder shows.
     case singleTrain
+    /// `singleTrain` plus a sample timetable, defaulting to Grove St → WTC: the following slot
+    /// shows the scheduled following train instead of the placeholder.
+    case singleTrainScheduled
     case noTrains
     case scheduleFallback
     case offline
@@ -145,9 +148,9 @@ enum Scenario: String, CaseIterable, Sendable {
         }
         let model = BoardModel(
             store: store, initialSnapshot: initialSnapshot,
-            initialSchedule: self == .scheduleFallback ? .sample(now: now) : nil, fetch: fetchClosure
+            initialSchedule: sampleSchedule(now: now), fetch: fetchClosure
         )
-        if self == .scheduleFallback { model.select(.groveToWTC, manual: true) }
+        if hasSampleSchedule { model.select(.groveToWTC, manual: true) }
         return AppEnvironment(
             model: model,
             location: location,
@@ -157,6 +160,23 @@ enum Scenario: String, CaseIterable, Sendable {
             completeLoad: loadGate.map { gate in { gate.release() } },
             showDebugRefreshButton: self == .trainsThenOffline
         )
+    }
+
+    /// Whether the scenario ships the sample Grove St → WTC timetable (and opens on that trip).
+    private var hasSampleSchedule: Bool { self == .scheduleFallback || self == .singleTrainScheduled }
+
+    /// `scheduleFallback`'s first train stays about nine minutes out; `singleTrainScheduled`
+    /// matches the realtime next train's slot (~95 s) so its following card exercises the normal
+    /// skip-the-same-train path, not only an unmatched/extra realtime train.
+    private func sampleSchedule(now: Date) -> TrainSchedule? {
+        switch self {
+        case .scheduleFallback:
+            .sample(now: now)
+        case .singleTrainScheduled:
+            .sample(now: now, trip: .groveToWTC, offsets: [95, 660, 1_260])
+        default:
+            nil
+        }
     }
 
     static let liveActivityBackendArgument = "-LiveActivityBackend"
@@ -177,7 +197,7 @@ enum Scenario: String, CaseIterable, Sendable {
             }
         case .trains, .trainsThenOffline, .locationDenied:
             return { PATHSnapshot.sampleTrains(now: .now) }
-        case .singleTrain:
+        case .singleTrain, .singleTrainScheduled:
             return { PATHSnapshot.sampleTrains(now: .now, runsPerLine: 1) }
         case .noTrains, .scheduleFallback:
             return { PATHSnapshot.sampleNoTrains(now: .now) }
@@ -215,7 +235,7 @@ struct AppEnvironment {
         let feedback = FeedbackCenter.live()
         BackgroundRefresh.feedback = feedback
         return AppEnvironment(
-            model: BoardModel(store: store, scheduleRepository: ScheduleRepository()),
+            model: BoardModel(store: store, scheduleRepository: .shared),
             location: LocationService(),
             widgetSync: WidgetSync(),
             liveActivities: LiveActivityController(
