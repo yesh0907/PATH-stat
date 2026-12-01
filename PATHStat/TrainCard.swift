@@ -112,14 +112,19 @@ struct TrainInfo: View {
 
     /// Spans the full card width beside the line color bars so "VIA HOBOKEN" stays visible even
     /// at XXXL and keeps the exact same 1-line height across directions at accessibility sizes.
+    /// A timetable train swaps "Following train" for a clock + "Following · Scheduled".
     @ViewBuilder
     private func eyebrow(secondary: String?) -> some View {
-        if let secondary {
-            HStack(spacing: 4) {
-                Text(prominence.title)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .truncationMode(.tail)
+        HStack(spacing: 4) {
+            if train.isScheduled {
+                Image(systemName: "clock")
+                    .accessibilityHidden(true)
+            }
+            Text(train.isScheduled ? "Following · Scheduled" : prominence.title)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .truncationMode(.tail)
+            if let secondary {
                 Text("·")
                     .layoutPriority(1)
                 Text(secondary)
@@ -128,17 +133,10 @@ struct TrainInfo: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(2)
             }
-            .font(.caption.weight(.semibold))
-            .textCase(.uppercase)
-            .foregroundStyle(.secondary)
-        } else {
-            Text(prominence.title)
-                .font(.caption.weight(.semibold))
-                .textCase(.uppercase)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
         }
+        .font(.caption.weight(.semibold))
+        .textCase(.uppercase)
+        .foregroundStyle(.secondary)
     }
 
     /// The route name, with "Delayed" appended in orange so a delayed train adds no extra line.
@@ -168,7 +166,8 @@ struct TrainInfo: View {
     }
 }
 
-/// The following (smaller) train card.
+/// The following (smaller) train card. A scheduled (timetable) train keeps the exact card shape
+/// and is identified as `following-train-scheduled`.
 struct TrainCard: View {
     typealias Prominence = TrainCardProminence
 
@@ -182,8 +181,8 @@ struct TrainCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(train.spokenDescription(prefix: prominence.title, at: now))
-            .accessibilityIdentifier(prominence.identifier)
+            .accessibilityLabel(train.spokenDescription(prefix: train.isScheduled ? "Following train, scheduled" : prominence.title, at: now))
+            .accessibilityIdentifier(train.isScheduled ? "following-train-scheduled" : prominence.identifier)
     }
 }
 
@@ -418,8 +417,8 @@ extension TrainArrival {
     func spokenDescription(prefix: String, at now: Date) -> String {
         var parts = [
             "\(prefix) to \(headsign.isEmpty ? "unknown destination" : headsign)",
-            "\(lineName) line",
-            "arriving \(Format.spokenCountdown(secondsRemaining(at: now)))",
+            line == nil && isScheduled ? "PATH" : "\(lineName) line",
+            "\(isScheduled ? "departing" : "arriving") \(Format.spokenCountdown(secondsRemaining(at: now)))",
             "at \(Format.clock(arrival))",
         ]
         if isDelayed { parts.append("delayed") }

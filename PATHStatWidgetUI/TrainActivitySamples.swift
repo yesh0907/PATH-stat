@@ -15,6 +15,10 @@ enum TrainActivitySampleState: String, CaseIterable, Sendable {
     case offline
     /// Past `endsAt`.
     case ended
+    /// Grove St → WTC with one realtime train: the timetable fills the following slot.
+    case scheduledFollowing
+    /// Grove St → WTC with no realtime trains: the timetable stands in for the next trains.
+    case scheduledOnly
 
     func make(now: Date) -> (trip: Trip, state: TrainActivityState, isStale: Bool) {
         let trip = Trip.groveTo33rd
@@ -49,6 +53,19 @@ enum TrainActivitySampleState: String, CaseIterable, Sendable {
             let state = TrainActivityPlanner.state(
                 trip: trip, snapshot: snapshot, fetchFailed: true, now: now,
                 endsAt: now.addingTimeInterval(duration / 2)
+            )
+            return (trip, state, false)
+        case .scheduledFollowing, .scheduledOnly:
+            let trip = Trip.groveToWTC
+            let single = self == .scheduledFollowing
+            // The sample single train arrives ~91 s out (its timetable slot at +95 s is the same
+            // train); the following slot is the +11 min / +21 min departure.
+            let schedule = TrainSchedule.sample(
+                now: now, trip: trip, offsets: single ? [95, 660, 1260] : [420, 1020]
+            )
+            let state = TrainActivityPlanner.state(
+                trip: trip, snapshot: single ? .sampleTrains(now: now, runsPerLine: 1) : .sampleNoTrains(now: now),
+                fetchFailed: false, schedule: schedule, now: now, endsAt: now.addingTimeInterval(duration)
             )
             return (trip, state, false)
         case .ended:

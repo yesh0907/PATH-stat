@@ -83,7 +83,7 @@ xcodebuild test -project PATHStat.xcodeproj -scheme PATHStat \
 ### UI-test scenarios and screenshots
 
 The app has deterministic modes for UI tests, previews and screenshots (`PATHStat/Scenario.swift`):
-`-UITestScenario <loading|loadingThenTrains|trains|trainsThenOffline|singleTrain|noTrains|scheduleFallback|offline|locationDenied|offlineWithData>` and optional
+`-UITestScenario <loading|loadingThenTrains|trains|trainsThenOffline|singleTrain|singleTrainScheduled|noTrains|scheduleFallback|offline|locationDenied|offlineWithData>` and optional
 `-UITestLocation <lat>,<lon>` (alone it implies `trains`) and `-UITestFeedback <sent|offline|noToken>`
 (see "Feedback pipeline"). Scenario mode uses a stub feed, a
 throwaway `TripStore` suite and fixed location state; it never creates `CLLocationManager`.
@@ -95,14 +95,16 @@ failed-refresh tests.
 `offlineWithData` starts from a 3-minute-old `initialSnapshot` and every fetch fails, so the
 in-place `offline-banner` caption appears after the first refresh. `singleTrain` is `trains`
 with one run per line, so Grove St → WTC has exactly one train and the same-height
-`following-train-placeholder` card shows. `scheduleFallback` shows Grove St → WTC with an empty
+`following-train-placeholder` card shows. `singleTrainScheduled` is `singleTrain` plus the sample
+timetable, opening on Grove St → WTC: the following slot shows the scheduled `following-train-scheduled`
+card instead. `scheduleFallback` shows Grove St → WTC with an empty
 realtime board and a sample timetable; `noTrains` still has no timetable.
 `-WidgetGallery <live|due|stale|offline|unavailable|noTrains>` instead shows every widget family
 (shared views from `PATHStatWidgetUI/`, fixed `WidgetTimeline` entries from PATHKit's sample
 snapshots) on one screen, identifier `widget-gallery` (tiles: `widget-systemSmall`, ...).
 `WidgetGalleryUITests` attaches `widget-gallery-<state>`. Scenario and gallery modes never
 write the App Group cache or reload widget timelines (`WidgetSync` is live-only).
-`-LiveActivityGallery <live|rolledOver|stale|offline|ended>` shows the shared Live Activity
+`-LiveActivityGallery <live|rolledOver|stale|offline|ended|scheduledFollowing|scheduledOnly>` shows the shared Live Activity
 views (`PATHStatWidgetUI/TrainActivityViews.swift`, samples from `TrainActivitySampleState`) on
 one screen, identifier `live-activity-gallery` (`live-activity-lockscreen`,
 `live-activity-compact`, `live-activity-minimal`, `live-activity-expanded`);
@@ -120,7 +122,7 @@ UI tests find elements by accessibility identifier (`station-header`, `direction
 `edit-favorites-button`), `edit-favorites-sheet` (`edit-favorite-<CODE>`,
 `edit-favorite-add-<CODE>`, `edit-favorite-rename-<CODE>`, `edit-favorite-remove-<CODE>`,
 `edit-favorite-rename-field`, `edit-favorites-done`), `train-board`, `station-<CODE>`,
-`next-train`, `next-train-scheduled`, `following-train`, `following-train-placeholder`,
+`next-train`, `next-train-scheduled`, `following-train`, `following-train-scheduled`, `following-train-placeholder`,
 `offline-banner`, `state-loading`, `loading-next-train`, `loading-following-train`,
 `live-activity-button` (start / "Switch to this trip"), `live-activity-status`,
 `live-activity-stop`, `live-activity-error`, `live-activity-disabled`, `live-activity-settings`, ...);
@@ -130,8 +132,18 @@ In live mode PATHKit's `ScheduleRepository` downloads the
 [Port Authority PATH GTFS schedule](https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip)
 and caches the last valid ZIP in the App Group (or caches directory without it). The app refreshes
 it daily while active. The main board can show the next scheduled departure when no realtime
-departure is available, including offline with a usable cached timetable. Widgets and Live
-Activities still use only realtime data.
+departure is available, including offline with a usable cached timetable. When the realtime board
+lists exactly one train, the timetable also fills the following slot (`BoardModel.scheduledFollowing`,
+PATHKit `ScheduledFollowing`): the nearest scheduled departure within ±3 min of the realtime next
+train is taken as that same train (early or late) and skipped; the first later scheduled departure
+(≤ 60 min after it) is shown as a `TrainArrival` with `isScheduled`, rendered by the normal
+following card with a clock + `Following · Scheduled` eyebrow (`following-train-scheduled`); no
+usable departure keeps `following-train-placeholder`. Live Activities use the same cached timetable
+(`ScheduleRepository.shared`, read-only, never downloaded from the extension/intents):
+`TrainActivityPlanner.state(…schedule:)` appends the scheduled following train to a single realtime
+train, or uses the next two scheduled departures when realtime has none, so tracking survives a
+missing realtime feed; the views mark them "Scheduled"/"Then scheduled" with a clock. Widgets still
+use only realtime data.
 
 ```sh
 # Export UI-test screenshots (each test attaches one, named after the test)

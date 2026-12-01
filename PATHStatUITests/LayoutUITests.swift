@@ -95,6 +95,33 @@ final class LayoutUITests: PATHStatUITestCase {
     }
 
     @MainActor
+    func testScheduledFollowingCardKeepsFollowingSlotFrame() throws {
+        let tracked = ["direction-control", "next-train"]
+        for (contentSize, label) in [(String?.none, "default"), ("UICTContentSizeCategoryAccessibilityXXXL", "accessibility")] {
+            let trainsApp = launch(scenario: "trains", location: "40.7190,-74.0430", contentSize: contentSize)
+            XCTAssertTrue(element(trainsApp, "following-train").waitForExistence(timeout: timeout))
+            let trainsFrames = try frames(trainsApp, tracked + ["following-train"])
+            trainsApp.terminate()
+
+            let app = launch(scenario: "singleTrainScheduled", location: "40.7190,-74.0430", contentSize: contentSize)
+            let scheduled = element(app, "following-train-scheduled")
+            XCTAssertTrue(scheduled.waitForExistence(timeout: timeout))
+            XCTAssertFalse(element(app, "following-train-placeholder").exists)
+            XCTAssertFalse(element(app, "following-train").exists)
+            XCTAssertTrue(scheduled.label.hasPrefix("Following train, scheduled to World Trade Center"), scheduled.label)
+            let scheduledFrames = try frames(app, tracked)
+            try assertFramesEqual(trainsFrames, scheduledFrames, tracked: tracked, label: "\(label) trains vs scheduled following")
+            assertFrameEqual(
+                try XCTUnwrap(trainsFrames["following-train"]), scheduled.frame,
+                label: "\(label) following card vs scheduled following card"
+            )
+            assertOnScreen(app, scheduled.frame, "following-train-scheduled")
+            attachScreenshot(app, "scheduled-following-\(label)")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testSingleTrainMatchesTrainsLayoutAndHasNoDeadSpace() throws {
         let sharedTracked = ["direction-control", "next-train"]
 

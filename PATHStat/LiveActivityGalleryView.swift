@@ -1,7 +1,7 @@
 import PATHKit
 import SwiftUI
 
-/// `-LiveActivityGallery <live|rolledOver|stale|offline|ended>`: the shared Live Activity views
+/// `-LiveActivityGallery <live|rolledOver|stale|offline|ended|scheduledFollowing|scheduledOnly>`: the shared Live Activity views
 /// for one fixed sample state, on mock Lock Screen and Dynamic Island chrome, for screenshots.
 /// Never touches ActivityKit or the caches (the Refresh button is drawn non-interactive).
 struct LiveActivityGalleryView: View {
@@ -91,3 +91,5 @@ struct LiveActivityGalleryView: View {
 #Preview("Stale") { LiveActivityGalleryView(state: .stale) }
 #Preview("Offline") { LiveActivityGalleryView(state: .offline) }
 #Preview("Ended") { LiveActivityGalleryView(state: .ended) }
+#Preview("Scheduled following") { LiveActivityGalleryView(state: .scheduledFollowing) }
+#Preview("Scheduled only") { LiveActivityGalleryView(state: .scheduledOnly) }

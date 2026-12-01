@@ -785,7 +785,9 @@ private struct BoardPageContent: View {
                 } else {
                     trainsLayout(
                         next: board.trains[0],
-                        following: board.trains.count > 1 ? board.trains[1] : nil
+                        following: board.trains.count > 1
+                            ? board.trains[1]
+                            : model.scheduledFollowing(toward: destination, now: now)
                     )
                 }
             } else if let error = model.errorMessage {
@@ -820,7 +822,8 @@ private struct BoardPageContent: View {
         }
     }
 
-    /// Next card (with the Live Activity strip) and following card (or compact same-height placeholder).
+    /// Next card (with the Live Activity strip) and following card: realtime, else the timetable's
+    /// scheduled departure (same card, marked "Scheduled"), else the compact same-height placeholder.
     private func trainsLayout(next: TrainArrival, following: TrainArrival?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 0) {

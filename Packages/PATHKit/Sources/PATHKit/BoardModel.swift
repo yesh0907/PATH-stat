@@ -69,6 +69,16 @@ public final class BoardModel {
         return schedule.nextDeparture(for: Trip.route(from: trip.origin, to: destination), after: now)
     }
 
+    /// The scheduled train for the following slot when the realtime board lists exactly one
+    /// train (`ScheduledFollowing`); nil with no timetable, no match, or two or more realtime trains.
+    public func scheduledFollowing(toward destination: StationCode, now: Date) -> TrainArrival? {
+        guard let schedule, let trains = board(toward: destination, now: now)?.trains,
+              trains.count == 1, let next = trains.first else { return nil }
+        let route = Trip.route(from: trip.origin, to: destination)
+        return schedule.followingDeparture(for: route, after: next.arrival, now: now)
+            .map { TrainArrival.scheduled(trip: route, departure: $0, now: now) }
+    }
+
     public func refreshSchedule() async {
         guard let scheduleRepository else { return }
         if schedule == nil { schedule = await scheduleRepository.cachedSchedule() }

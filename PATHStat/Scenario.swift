@@ -64,6 +64,9 @@ enum Scenario: String, CaseIterable, Sendable {
     /// Like `trains`, but one run per line: Grove St → WTC has exactly one train,
     /// so the following-train placeholder shows.
     case singleTrain
+    /// `singleTrain` plus a sample timetable, defaulting to Grove St → WTC: the following slot
+    /// shows the scheduled following train instead of the placeholder.
+    case singleTrainScheduled
     case noTrains
     case scheduleFallback
     case offline
@@ -145,9 +148,9 @@ enum Scenario: String, CaseIterable, Sendable {
         }
         let model = BoardModel(
             store: store, initialSnapshot: initialSnapshot,
-            initialSchedule: self == .scheduleFallback ? .sample(now: now) : nil, fetch: fetchClosure
+            initialSchedule: hasSampleSchedule ? .sample(now: now) : nil, fetch: fetchClosure
         )
-        if self == .scheduleFallback { model.select(.groveToWTC, manual: true) }
+        if hasSampleSchedule { model.select(.groveToWTC, manual: true) }
         return AppEnvironment(
             model: model,
             location: location,
@@ -158,6 +161,9 @@ enum Scenario: String, CaseIterable, Sendable {
             showDebugRefreshButton: self == .trainsThenOffline
         )
     }
+
+    /// Whether the scenario ships the sample Grove St → WTC timetable (and opens on that trip).
+    private var hasSampleSchedule: Bool { self == .scheduleFallback || self == .singleTrainScheduled }
 
     static let liveActivityBackendArgument = "-LiveActivityBackend"
 
@@ -177,7 +183,7 @@ enum Scenario: String, CaseIterable, Sendable {
             }
         case .trains, .trainsThenOffline, .locationDenied:
             return { PATHSnapshot.sampleTrains(now: .now) }
-        case .singleTrain:
+        case .singleTrain, .singleTrainScheduled:
             return { PATHSnapshot.sampleTrains(now: .now, runsPerLine: 1) }
         case .noTrains, .scheduleFallback:
             return { PATHSnapshot.sampleNoTrains(now: .now) }
@@ -215,7 +221,7 @@ struct AppEnvironment {
         let feedback = FeedbackCenter.live()
         BackgroundRefresh.feedback = feedback
         return AppEnvironment(
-            model: BoardModel(store: store, scheduleRepository: ScheduleRepository()),
+            model: BoardModel(store: store, scheduleRepository: .shared),
             location: LocationService(),
             widgetSync: WidgetSync(),
             liveActivities: LiveActivityController(

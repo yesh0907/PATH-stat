@@ -41,6 +41,21 @@ struct TrainActivityCountdown: View {
     }
 }
 
+/// "Arrives 8:42 PM"; "Scheduled 8:42 PM" with a clock icon for a timetable train.
+struct TrainActivityArrivalTime: View {
+    let train: TrainArrival
+
+    var body: some View {
+        if train.isScheduled {
+            Label("Scheduled \(Text(train.arrival, style: .time))", systemImage: "clock")
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        } else {
+            Text("Arrives \(Text(train.arrival, style: .time))")
+        }
+    }
+}
+
 /// "Updated 2 min ago" (orange with an exclamation mark when the data may be out of date),
 /// "Can't update · showing data from 5 min ago" when offline.
 struct TrainActivityFreshness: View {
@@ -102,7 +117,8 @@ struct TrainActivityRefreshButton: View {
     }
 }
 
-/// "Then 33rd Street via Hoboken · 9m": a static compact minute readout (PATHKit's
+/// "Then 33rd Street via Hoboken · 9m" (a timetable train reads "Then scheduled …" with a clock
+/// icon, so it is never mistaken for a prediction): a static compact minute readout (PATHKit's
 /// `CountdownFormat.compactMinutes`, rounded up), refreshed whenever the system re-renders
 /// the activity. Only the next train has a live m:ss countdown.
 struct TrainActivityFollowing: View {
@@ -111,13 +127,21 @@ struct TrainActivityFollowing: View {
     private var seconds: TimeInterval { train.arrival.timeIntervalSinceNow }
 
     var body: some View {
-        Text("Then \(train.widgetHeadsign) · \(CountdownFormat.compactMinutes(seconds))")
-            .font(.caption)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .foregroundStyle(TrainActivityStyle.secondary)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Then: \(train.widgetAccessibilityLabel), \(spokenMinutes)")
+        HStack(spacing: 4) {
+            if train.isScheduled {
+                Image(systemName: "clock")
+                    .accessibilityHidden(true)
+            }
+            Text(train.isScheduled
+                ? "Then scheduled \(train.widgetHeadsign) · \(CountdownFormat.compactMinutes(seconds))"
+                : "Then \(train.widgetHeadsign) · \(CountdownFormat.compactMinutes(seconds))")
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .font(.caption)
+        .foregroundStyle(TrainActivityStyle.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Then: \(train.widgetAccessibilityLabel), \(spokenMinutes)")
     }
 
     /// "in about 9 minutes" / "due now" (rounded up, like the visual readout).
@@ -180,7 +204,7 @@ struct TrainActivityLockScreenView: View {
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                        Text("Arrives \(Text(next.arrival, style: .time))")
+                        TrainActivityArrivalTime(train: next)
                             .font(.caption)
                             .foregroundStyle(TrainActivityStyle.secondary)
                     }
@@ -305,7 +329,7 @@ struct TrainActivityExpandedLeadingView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(2)
                         .minimumScaleFactor(0.75)
-                    Text("Arrives \(Text(next.arrival, style: .time))")
+                    TrainActivityArrivalTime(train: next)
                         .font(.caption2)
                         .foregroundStyle(TrainActivityStyle.secondary)
                 }

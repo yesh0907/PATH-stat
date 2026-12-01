@@ -223,3 +223,57 @@ struct SnapshotCacheLoadOrFetchTests {
         #expect(cache.load()?.fetchedAt == nil)
     }
 }
+
+@Suite("TrainActivityPlanner timetable")
+struct TrainActivityScheduledTests {
+    let now = TrainScheduleTests.instant("2026-12-02T15:00:00Z")
+    let trip = Trip.groveToWTC
+    var endsAt: Date { now.addingTimeInterval(TrainActivityPlanner.defaultDuration) }
+
+    func plan(
+        snapshot: PATHSnapshot?, failed: Bool = false, offsets: [TimeInterval], at date: Date? = nil
+    ) -> TrainActivityState {
+        TrainActivityPlanner.state(
+            trip: trip, snapshot: snapshot, fetchFailed: failed,
+            schedule: .sample(now: now, trip: trip, offsets: offsets), now: date ?? now, endsAt: endsAt
+        )
+    }
+
+    @Test func oneRealtimeTrainGetsAScheduledFollowingTrain() {
+        let state = plan(snapshot: .sampleTrains(now: now, runsPerLine: 1), offsets: [95, 700])
+        #expect(state.trains.map(\.isScheduled) == [false, true])
+        #expect(state.trains[1].arrival == now.addingTimeInterval(700))
+        #expect(state.status == .live)
+        // Rollover keeps the scheduled train once the realtime one has left.
+        let stale = state.visibleTrains(isStale: true)
+        #expect(stale.map(\.isScheduled) == [true])
+    }
+
+    @Test func twoRealtimeTrainsAreLeftAlone() {
+        let state = plan(snapshot: .sampleTrains(now: now, runsPerLine: 2), offsets: [95, 700])
+        #expect(state.trains.count == 2 && state.trains.allSatisfy { !$0.isScheduled })
+    }
+
+    @Test func tracksTheTimetableWhenRealtimeIsAbsent() {
+        for snapshot in [PATHSnapshot?.none, .sampleNoTrains(now: now)] {
+            let state = plan(snapshot: snapshot, failed: snapshot == nil, offsets: [300, 900, 1500])
+            #expect(state.trains.map(\.arrival) == [now.addingTimeInterval(300), now.addingTimeInterval(900)])
+            #expect(state.trains.allSatisfy { $0.isScheduled })
+        }
+        let offline = plan(snapshot: .sampleNoTrains(now: now), failed: true, offsets: [300])
+        #expect(offline.status == .offline)
+        #expect(offline.trains.count == 1)
+    }
+
+    @Test func endedActivityAndMissingTimetableAddNothing() {
+        let ended = TrainActivityPlanner.state(
+            trip: trip, snapshot: .sampleTrains(now: now, runsPerLine: 1), fetchFailed: false,
+            schedule: .sample(now: now, trip: trip, offsets: [95, 700]), now: now, endsAt: now
+        )
+        #expect(ended.trains.allSatisfy { !$0.isScheduled })
+        let without = TrainActivityPlanner.state(
+            trip: trip, snapshot: .sampleTrains(now: now, runsPerLine: 1), fetchFailed: false, now: now, endsAt: endsAt
+        )
+        #expect(without.trains.count == 1)
+    }
+}

@@ -13,6 +13,9 @@ public struct TrainArrival: Identifiable, Hashable, Codable, Sendable {
     public let arrival: Date
     public let arrivalTimeMessage: String
     public let lastUpdated: Date
+    /// True for a departure taken from the published timetable rather than the realtime feed
+    /// (`TrainArrival.scheduled`). Decodes as false from data saved before this field existed.
+    public let isScheduled: Bool
 
     public init(
         id: String? = nil,
@@ -24,8 +27,10 @@ public struct TrainArrival: Identifiable, Hashable, Codable, Sendable {
         lineColors: [String],
         arrival: Date,
         arrivalTimeMessage: String,
-        lastUpdated: Date
+        lastUpdated: Date,
+        isScheduled: Bool = false
     ) {
+        self.isScheduled = isScheduled
         self.id = id ?? [
             station.rawValue, direction.rawValue, target?.rawValue ?? "?",
             lineColors.joined(separator: "+"), String(arrival.timeIntervalSince1970),
@@ -39,6 +44,21 @@ public struct TrainArrival: Identifiable, Hashable, Codable, Sendable {
         self.arrival = arrival
         self.arrivalTimeMessage = arrivalTimeMessage
         self.lastUpdated = lastUpdated
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        station = try container.decode(StationCode.self, forKey: .station)
+        direction = try container.decode(Direction.self, forKey: .direction)
+        target = try container.decodeIfPresent(StationCode.self, forKey: .target)
+        headsign = try container.decode(String.self, forKey: .headsign)
+        line = try container.decodeIfPresent(PATHLine.self, forKey: .line)
+        lineColors = try container.decode([String].self, forKey: .lineColors)
+        arrival = try container.decode(Date.self, forKey: .arrival)
+        arrivalTimeMessage = try container.decode(String.self, forKey: .arrivalTimeMessage)
+        lastUpdated = try container.decode(Date.self, forKey: .lastUpdated)
+        isScheduled = try container.decodeIfPresent(Bool.self, forKey: .isScheduled) ?? false
     }
 
     /// Seconds until arrival at `now`, clamped to ≥ 0.
@@ -78,7 +98,8 @@ public struct TrainArrival: Identifiable, Hashable, Codable, Sendable {
     func withID(_ id: String) -> TrainArrival {
         TrainArrival(
             id: id, station: station, direction: direction, target: target, headsign: headsign, line: line,
-            lineColors: lineColors, arrival: arrival, arrivalTimeMessage: arrivalTimeMessage, lastUpdated: lastUpdated
+            lineColors: lineColors, arrival: arrival, arrivalTimeMessage: arrivalTimeMessage, lastUpdated: lastUpdated,
+            isScheduled: isScheduled
         )
     }
 }

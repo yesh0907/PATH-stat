@@ -217,13 +217,19 @@ public struct TrainSchedule: Sendable {
 extension TrainSchedule {
     /// A timetable for scenario mode, with one departure approximately nine minutes out.
     public static func sample(now: Date) -> TrainSchedule {
+        sample(now: now, trip: .groveToWTC, offsets: [540, 1260])
+    }
+
+    /// A one-route timetable for scenarios and tests: departures `offsets` seconds after `now`
+    /// (whole seconds), all on `now`'s New York service day (don't use near midnight).
+    public static func sample(now: Date, trip: Trip, offsets: [TimeInterval]) -> TrainSchedule {
         let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: now)!
         let parts = calendar.dateComponents([.year, .month, .day], from: noon)
         let day = parts.year! * 10_000 + parts.month! * 100 + parts.day!
-        let seconds = Int(now.timeIntervalSince(noon.addingTimeInterval(-43_200))) + 540
-        let route = Route(from: .groveStreet, to: .worldTradeCenter)
+        let base = Int(now.timeIntervalSince(noon.addingTimeInterval(-43_200)))
+        let route = Route(from: trip.origin, to: trip.destination)
         return TrainSchedule(
-            departures: [route: ["sample": [seconds, seconds + 720]]],
+            departures: [route: ["sample": offsets.map { base + Int($0) }.sorted()]],
             services: ["sample": Service(exceptions: [day: true])]
         )
     }

@@ -4,6 +4,10 @@ import Foundation
 public actor ScheduleRepository {
     public static let sourceURL = URL(string: "https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip")!
 
+    /// The App Group (or caches) timetable cache, shared by the app and Live Activity updates so
+    /// the parsed schedule is loaded once per process.
+    public static let shared = ScheduleRepository()
+
     private let fileURL: URL
     private let fetch: @Sendable () async throws -> Data
     private var schedule: TrainSchedule?

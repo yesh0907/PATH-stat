@@ -71,6 +71,30 @@ final class PATHStatUITests: PATHStatUITestCase {
     }
 
     @MainActor
+    func testSingleTrainShowsScheduledFollowingTrain() {
+        let app = launch(scenario: "singleTrainScheduled")
+        XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
+        let following = element(app, "following-train-scheduled")
+        XCTAssertTrue(following.waitForExistence(timeout: timeout))
+        assertOnScreen(app, following, "following-train-scheduled")
+        XCTAssertTrue(following.label.hasPrefix("Following train, scheduled to World Trade Center"), following.label)
+        XCTAssertTrue(following.label.contains("departing"), following.label)
+        XCTAssertTrue(app.staticTexts["Following · Scheduled"].exists || app.staticTexts["FOLLOWING · SCHEDULED"].exists)
+        XCTAssertFalse(element(app, "following-train").exists)
+        XCTAssertFalse(element(app, "following-train-placeholder").exists)
+        // The Live Activity strip stays on the realtime next train.
+        XCTAssertTrue(element(app, "live-activity-button").exists)
+        attachScreenshot(app, "single-train-scheduled-following")
+    }
+
+    @MainActor
+    func testSingleTrainWithoutTimetableKeepsPlaceholder() {
+        let app = launch(scenario: "singleTrain")
+        XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
+        XCTAssertFalse(element(app, "following-train-scheduled").exists)
+    }
+
+    @MainActor
     func testOffline() {
         let app = launch(scenario: "offline")
         XCTAssertTrue(element(app, "state-offline").waitForExistence(timeout: timeout))
