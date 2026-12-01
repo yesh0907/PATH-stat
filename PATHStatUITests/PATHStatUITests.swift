@@ -22,6 +22,7 @@ final class PATHStatUITests: PATHStatUITestCase {
         let next = element(app, "next-train")
         XCTAssertTrue(next.waitForExistence(timeout: timeout))
         assertOnScreen(app, next, "next-train")
+        // The card names the train's line terminus; Grove St → 23rd St rides the Journal Square–33rd St line.
         XCTAssertTrue(next.label.hasPrefix("Next train to 33rd Street"), next.label)
         XCTAssertTrue(next.label.contains(" line, arriving "), next.label)
         XCTAssertTrue(element(app, "following-train").exists)
@@ -31,10 +32,10 @@ final class PATHStatUITests: PATHStatUITestCase {
         XCTAssertTrue(element(app, "freshness-footer").label.hasPrefix("Updated"))
         XCTAssertTrue(element(app, "station-header").label.contains("Grove Street"))
         // At Grove St with default favorites (Home, Work): quick picks are Work (23S) + 33rd St (33S),
-        // with 33rd St selected by the smart rule.
-        XCTAssertTrue(element(app, "destination-23S").exists)
-        XCTAssertFalse(element(app, "destination-23S").isSelected)
-        XCTAssertTrue(element(app, "destination-33S").isSelected)
+        // with Work (the first quick pick) selected by the smart rule.
+        XCTAssertTrue(element(app, "destination-23S").isSelected)
+        XCTAssertTrue(element(app, "destination-33S").exists)
+        XCTAssertFalse(element(app, "destination-33S").isSelected)
         let liveActivity = element(app, "live-activity-button")
         XCTAssertTrue(liveActivity.exists)
         XCTAssertTrue(liveActivity.isEnabled)
@@ -48,7 +49,7 @@ final class PATHStatUITests: PATHStatUITestCase {
         let empty = element(app, "state-no-trains")
         XCTAssertTrue(empty.waitForExistence(timeout: timeout))
         assertOnScreen(app, empty, "state-no-trains")
-        XCTAssertTrue(empty.label.contains("No trains to 33rd St right now"), empty.label)
+        XCTAssertTrue(empty.label.contains("No trains to 23rd St right now"), empty.label)
         XCTAssertTrue(element(app, "freshness-footer").label.hasPrefix("Updated"))
         XCTAssertFalse(element(app, "next-train").exists)
         XCTAssertFalse(element(app, "next-train-scheduled").exists)
@@ -106,7 +107,7 @@ final class PATHStatUITests: PATHStatUITestCase {
     // MARK: Smart default by location
 
     @MainActor
-    func testNearGroveStreetDefaultsToThirtyThird() {
+    func testNearGroveStreetDefaultsToFirstQuickPick() {
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
         let header = element(app, "station-header")
         XCTAssertTrue(header.waitForExistence(timeout: timeout))
@@ -114,10 +115,10 @@ final class PATHStatUITests: PATHStatUITestCase {
         XCTAssertTrue(header.label.contains("nearest"), header.label)
         let workChip = element(app, "destination-23S")
         XCTAssertEqual(workChip.label, "Destination 23rd St, Work")
-        XCTAssertFalse(workChip.isSelected)
+        XCTAssertTrue(workChip.isSelected)
         let chip = element(app, "destination-33S")
         XCTAssertEqual(chip.label, "Destination 33rd St")
-        XCTAssertTrue(chip.isSelected)
+        XCTAssertFalse(chip.isSelected)
         XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
         attachScreenshot(app, "near-grove-street")
     }

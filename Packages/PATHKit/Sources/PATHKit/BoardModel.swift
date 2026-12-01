@@ -39,8 +39,9 @@ public final class BoardModel {
         store.migrateLegacyInPlaceIfNeeded()
         self.store = store
         self.fetch = fetch
-        favorites = store.favoriteStations
-        trip = TripPlanner.defaultTrip(location: nil, lastTrip: store.lastTrip)
+        let savedFavorites = store.favoriteStations
+        favorites = savedFavorites
+        trip = TripPlanner.defaultTrip(location: nil, lastTrip: store.lastTrip, favorites: savedFavorites)
         snapshot = initialSnapshot
         lastFetchAt = initialSnapshot?.fetchedAt
         schedule = initialSchedule
@@ -160,9 +161,9 @@ public final class BoardModel {
             return
         case .authorized:
             guard let location else { return }
-            select(TripPlanner.defaultTrip(location: location, lastTrip: store.lastTrip), manual: false)
+            select(TripPlanner.defaultTrip(location: location, lastTrip: store.lastTrip, favorites: favorites), manual: false)
         case .denied:
-            select(TripPlanner.defaultTrip(location: nil, lastTrip: store.lastTrip), manual: false)
+            select(TripPlanner.defaultTrip(location: nil, lastTrip: store.lastTrip, favorites: favorites), manual: false)
         }
     }
 

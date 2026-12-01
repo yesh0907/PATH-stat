@@ -265,12 +265,12 @@ struct TripPlannerTests {
     }
 
     @Test func smartTrip() {
-        #expect(TripPlanner.smartTrip(nearest: nil) == .groveTo33rd)
-        #expect(TripPlanner.smartTrip(nearest: .groveStreet) == .groveTo33rd)
-        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet) == .goingHome)
-        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet).name == "Going home")
-        #expect(TripPlanner.smartTrip(nearest: .hoboken) == Trip(origin: .hoboken, destination: .groveStreet))
-        #expect(TripPlanner.smartTrip(nearest: .newark) == Trip(origin: .newark, destination: .groveStreet))
+        #expect(TripPlanner.smartTrip(nearest: nil, favorites: []) == .groveTo33rd)
+        #expect(TripPlanner.smartTrip(nearest: .groveStreet, favorites: []) == .groveTo33rd)
+        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet, favorites: []) == .goingHome)
+        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet, favorites: []).name == "Going home")
+        #expect(TripPlanner.smartTrip(nearest: .hoboken, favorites: []) == Trip(origin: .hoboken, destination: .groveStreet))
+        #expect(TripPlanner.smartTrip(nearest: .newark, favorites: []) == Trip(origin: .newark, destination: .groveStreet))
     }
 
     @Test func nearestStation() {
@@ -278,33 +278,37 @@ struct TripPlannerTests {
         #expect(TripPlanner.nearestStation(to: nearHoboken) == .hoboken)
     }
 
-    @Test func nearGroveGoesToThirtyThird() {
-        #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: nil) == .groveTo33rd)
-        #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: .groveToWTC) == .groveTo33rd)
+    @Test func nearGroveUsesFavoritesAwareDefault() {
+        // Without favorites the fallback is 33rd St; with the defaults the first quick pick (Work) wins.
+        let work = Trip.route(from: .groveStreet, to: .twentyThirdStreet)
+        #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: nil, favorites: FavoriteStation.defaults) == work)
+        #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: .groveToWTC, favorites: FavoriteStation.defaults) == work)
+        #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: nil, favorites: []) == .groveTo33rd)
+        #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: .groveToWTC, favorites: []) == .groveTo33rd)
         // Far from Grove but still nearest to it: same commute preset.
-        #expect(TripPlanner.defaultTrip(location: farFromGrove, lastTrip: nil) == .groveTo33rd)
-        #expect(TripPlanner.defaultTrip(location: farFromGrove, lastTrip: .goingHome) == .groveTo33rd)
+        #expect(TripPlanner.defaultTrip(location: farFromGrove, lastTrip: nil, favorites: []) == .groveTo33rd)
+        #expect(TripPlanner.defaultTrip(location: farFromGrove, lastTrip: .goingHome, favorites: []) == .groveTo33rd)
     }
 
     @Test func nearTwentyThirdGoesHome() {
-        #expect(TripPlanner.defaultTrip(location: nearTwentyThird, lastTrip: nil) == .goingHome)
-        #expect(TripPlanner.defaultTrip(location: nearTwentyThird, lastTrip: .groveTo33rd).name == "Going home")
+        #expect(TripPlanner.defaultTrip(location: nearTwentyThird, lastTrip: nil, favorites: []) == .goingHome)
+        #expect(TripPlanner.defaultTrip(location: nearTwentyThird, lastTrip: .groveTo33rd, favorites: []).name == "Going home")
     }
 
     @Test func elsewhereHeadsTowardGrove() {
-        #expect(TripPlanner.defaultTrip(location: nearHoboken, lastTrip: nil)
+        #expect(TripPlanner.defaultTrip(location: nearHoboken, lastTrip: nil, favorites: [])
             == Trip(origin: .hoboken, destination: .groveStreet))
-        #expect(TripPlanner.defaultTrip(location: nearHoboken, lastTrip: .groveTo33rd)
+        #expect(TripPlanner.defaultTrip(location: nearHoboken, lastTrip: .groveTo33rd, favorites: [])
             == Trip(origin: .hoboken, destination: .groveStreet))
-        #expect(TripPlanner.defaultTrip(location: nearFourteenth, lastTrip: nil)
+        #expect(TripPlanner.defaultTrip(location: nearFourteenth, lastTrip: nil, favorites: [])
             == Trip(origin: .fourteenthStreet, destination: .groveStreet))
     }
 
     @Test func noLocation() {
-        #expect(TripPlanner.defaultTrip(location: nil, lastTrip: nil) == .groveTo33rd)
-        #expect(TripPlanner.defaultTrip(location: nil, lastTrip: .goingHome) == .goingHome)
+        #expect(TripPlanner.defaultTrip(location: nil, lastTrip: nil, favorites: []) == .groveTo33rd)
+        #expect(TripPlanner.defaultTrip(location: nil, lastTrip: .goingHome, favorites: []) == .goingHome)
         let custom = Trip(origin: .hoboken, destination: .ninthStreet)
-        #expect(TripPlanner.defaultTrip(location: nil, lastTrip: custom) == custom)
+        #expect(TripPlanner.defaultTrip(location: nil, lastTrip: custom, favorites: []) == custom)
     }
 
     @Test func quickDestinations() {

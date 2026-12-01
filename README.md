@@ -32,15 +32,15 @@ the main app screen.
 
 ### Smart default trip (`TripPlanner.defaultTrip`)
 
-The app opens on `defaultTrip(location: nil, lastTrip:)`. Each fresh location fix (one-shot, at
+The app opens on `defaultTrip(location:lastTrip:favorites:)`. Each fresh location fix (one-shot, at
 launch and on returning to the foreground) and each authorization change re-applies the default,
 until you pick something yourself this session:
 
-1. Nearest station is Grove St and within 1 km → **Grove St → 33rd St**.
-2. Nearest station is 23rd St and within 1 km → **Going home** (23rd St → Grove St).
-3. Any other location → from the nearest station (any distance), to the last trip's
-   destination if the last trip started there, else the first terminus (toward NY first).
-4. No location → the last trip, else Grove St → 33rd St.
+1. Nearest station is Grove St → **Grove St → the first quick-pick destination** (the first
+   reachable favorite — Work/23rd St by default — else 33rd St).
+2. Nearest station is anywhere else → from that station **home to Grove St** (23rd St keeps the
+   **Going home** preset name).
+3. No location → the last trip, else the same favorites-aware Grove St default.
 
 Only manual choices are saved as the last trip. When you change station, the destination
 stays if it's still reachable on one line (`TripPlanner.defaultDestination(from:preferring:)`).

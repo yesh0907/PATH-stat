@@ -9,7 +9,10 @@ final class LayoutUITests: PATHStatUITestCase {
     func testSwitchingDirectionDoesNotShiftLayout() throws {
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
         XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
-        XCTAssertTrue(element(app, "destination-33S").isSelected)
+        // The Grove St default is the first quick pick, Work; start the layout checks on 33rd St.
+        XCTAssertTrue(element(app, "destination-23S").isSelected)
+        element(app, "destination-33S").tap()
+        wait(for: element(app, "destination-33S"), "isSelected == true")
         XCTAssertFalse(element(app, "favorites-section").exists)
         XCTAssertFalse(element(app, "later-trains").exists)
 
@@ -103,7 +106,9 @@ final class LayoutUITests: PATHStatUITestCase {
 
         let app = launch(scenario: "singleTrain", location: "40.7190,-74.0430")
         XCTAssertTrue(element(app, "next-train").waitForExistence(timeout: timeout))
-        XCTAssertTrue(element(app, "destination-33S").isSelected)
+        XCTAssertTrue(element(app, "destination-23S").isSelected)
+        element(app, "destination-33S").tap()
+        wait(for: element(app, "destination-33S"), "isSelected == true")
         let on33rd = try frames(app, sharedTracked + ["following-train"])
         try assertFramesEqual(trainsFrames, on33rd, tracked: sharedTracked + ["following-train"], label: "trains vs singleTrain (33rd St)")
 
@@ -253,7 +258,9 @@ final class LayoutUITests: PATHStatUITestCase {
         // direction control, next card, and following slot keep exact frames.
         let oneTrainApp = launch(scenario: "singleTrain", location: "40.7190,-74.0430", contentSize: contentSize)
         XCTAssertTrue(element(oneTrainApp, "next-train").waitForExistence(timeout: timeout))
-        XCTAssertTrue(element(oneTrainApp, "following-train").exists)
+        element(oneTrainApp, "destination-33S").tap()
+        wait(for: element(oneTrainApp, "destination-33S"), "isSelected == true")
+        XCTAssertTrue(element(oneTrainApp, "following-train").waitForExistence(timeout: timeout))
         let twoTrainFrames = try frames(oneTrainApp, ["direction-control", "next-train", "following-train"])
 
         element(oneTrainApp, "more-destinations").tap()
