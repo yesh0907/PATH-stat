@@ -8,6 +8,23 @@ enum TrainCardProminence {
     var title: String { self == .next ? "Next train" : "Following train" }
     var identifier: String { self == .next ? "next-train" : "following-train" }
 
+    /// The eyebrow: "Next train" / "Following train", or "Next · Scheduled" /
+    /// "Following · Scheduled" for a timetable train.
+    func title(scheduled: Bool) -> String {
+        guard scheduled else { return title }
+        return self == .next ? "Next · Scheduled" : "Following · Scheduled"
+    }
+
+    /// `next-train` / `following-train`, or `next-train-scheduled` / `following-train-scheduled`.
+    func identifier(scheduled: Bool) -> String {
+        scheduled ? "\(identifier)-scheduled" : identifier
+    }
+
+    /// The spoken card prefix: "Next train" or "Next train, scheduled" (likewise Following).
+    func spokenPrefix(scheduled: Bool) -> String {
+        scheduled ? "\(title), scheduled" : title
+    }
+
     var headsignFont: Font {
         self == .next ? .title2.bold() : .headline
     }
@@ -112,7 +129,7 @@ struct TrainInfo: View {
 
     /// Spans the full card width beside the line color bars so "VIA HOBOKEN" stays visible even
     /// at XXXL and keeps the exact same 1-line height across directions at accessibility sizes.
-    /// A timetable train swaps "Following train" for a clock + "Following · Scheduled".
+    /// A timetable train shows a clock + "Next · Scheduled" / "Following · Scheduled".
     @ViewBuilder
     private func eyebrow(secondary: String?) -> some View {
         HStack(spacing: 4) {
@@ -120,7 +137,7 @@ struct TrainInfo: View {
                 Image(systemName: "clock")
                     .accessibilityHidden(true)
             }
-            Text(train.isScheduled ? "Following · Scheduled" : prominence.title)
+            Text(prominence.title(scheduled: train.isScheduled))
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
                 .truncationMode(.tail)
@@ -181,8 +198,8 @@ struct TrainCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(train.spokenDescription(prefix: train.isScheduled ? "Following train, scheduled" : prominence.title, at: now))
-            .accessibilityIdentifier(train.isScheduled ? "following-train-scheduled" : prominence.identifier)
+            .accessibilityLabel(train.spokenDescription(prefix: prominence.spokenPrefix(scheduled: train.isScheduled), at: now))
+            .accessibilityIdentifier(prominence.identifier(scheduled: train.isScheduled))
     }
 }
 
@@ -360,10 +377,14 @@ struct LoadingTrainRow: View {
     }
 }
 
+/// A lone timetable departure (`next-train-scheduled`): used when the timetable has only one
+/// upcoming departure for an empty realtime board, and above the offline state. With two, the
+/// board shows them as its normal Next and Following cards instead (like the Live Activity).
 struct ScheduledTrainCard: View {
-    let destination: Station
-    let departure: Date
+    let train: TrainArrival
     let now: Date
+
+    private var departure: Date { train.arrival }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -379,7 +400,7 @@ struct ScheduledTrainCard: View {
                     Label("Scheduled", systemImage: "clock")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Text(destination.name)
+                    Text(train.displayHeadsign)
                         .font(.headline)
                 }
                 if !stacked { Spacer(minLength: 8) }
@@ -401,7 +422,7 @@ struct ScheduledTrainCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Scheduled train to \(destination.name), \(Format.spokenCountdown(remaining)), at \(Format.clock(departure)). No real-time status reported.")
+        .accessibilityLabel("Scheduled train to \(train.headsign), \(Format.spokenCountdown(remaining)), at \(Format.clock(departure)). No real-time status reported.")
         .accessibilityIdentifier("next-train-scheduled")
     }
 }
@@ -414,6 +435,7 @@ extension TrainArrival {
     }
 
     /// "Next train to 33rd Street, Journal Square–33rd St line, arriving in 4 minutes, 12 seconds, at 8:42 PM".
+    /// A timetable train says "departing" and ends with ". No real-time status reported."
     func spokenDescription(prefix: String, at now: Date) -> String {
         var parts = [
             "\(prefix) to \(headsign.isEmpty ? "unknown destination" : headsign)",
@@ -422,6 +444,7 @@ extension TrainArrival {
             "at \(Format.clock(arrival))",
         ]
         if isDelayed { parts.append("delayed") }
-        return parts.joined(separator: ", ")
+        let description = parts.joined(separator: ", ")
+        return isScheduled ? "\(description). No real-time status reported." : description
     }
 }

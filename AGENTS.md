@@ -98,7 +98,8 @@ with one run per line, so Grove St → WTC has exactly one train and the same-he
 `following-train-placeholder` card shows. `singleTrainScheduled` is `singleTrain` plus the sample
 timetable, opening on Grove St → WTC: the following slot shows the scheduled `following-train-scheduled`
 card instead. `scheduleFallback` shows Grove St → WTC with an empty
-realtime board and a sample timetable; `noTrains` still has no timetable.
+realtime board and a sample timetable with two departures, so both cards are scheduled
+(`next-train-scheduled` + `following-train-scheduled`); `noTrains` still has no timetable.
 `-WidgetGallery <live|due|stale|offline|unavailable|noTrains>` instead shows every widget family
 (shared views from `PATHStatWidgetUI/`, fixed `WidgetTimeline` entries from PATHKit's sample
 snapshots) on one screen, identifier `widget-gallery` (tiles: `widget-systemSmall`, ...).
@@ -131,8 +132,16 @@ keep identifiers stable when editing views.
 In live mode PATHKit's `ScheduleRepository` downloads the
 [Port Authority PATH GTFS schedule](https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip)
 and caches the last valid ZIP in the App Group (or caches directory without it). The app refreshes
-it daily while active. The main board can show the next scheduled departure when no realtime
-departure is available, including offline with a usable cached timetable. When the realtime board
+it daily while active. Each scheduled departure keeps its GTFS trip's `trip_headsign`
+(`ScheduledDeparture.headsign`), so an intermediate destination names the train's real terminus
+(Grove St → 23rd St reads "33rd Street"); trips sharing a departure second keep any headsign over
+none, then the lexicographically smallest; without one, cards fall back to the trip's destination.
+When the realtime board is empty (`BoardModel.scheduledTrains`, shared with the Live Activity via
+`TrainSchedule.scheduledTrains`), the next two scheduled departures fill the normal Next and
+Following cards (clock + `Next · Scheduled` / `Following · Scheduled` eyebrows,
+`next-train-scheduled` / `following-train-scheduled`, spoken with "scheduled" and
+"No real-time status reported"); a lone scheduled departure, or one shown offline above the
+offline state, uses the separate `ScheduledTrainCard` (`next-train-scheduled`). When the realtime board
 lists exactly one train, the timetable also fills the following slot (`BoardModel.scheduledFollowing`,
 PATHKit `ScheduledFollowing`): the nearest scheduled departure within ±3 min of the realtime next
 train is taken as that same train (early or late) and skipped; the first later scheduled departure

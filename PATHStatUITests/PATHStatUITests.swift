@@ -57,16 +57,30 @@ final class PATHStatUITests: PATHStatUITestCase {
     }
 
     @MainActor
-    func testScheduleFallbackShowsScheduledTrainWithUnknownRealtimeStatus() {
+    func testScheduleFallbackShowsTwoScheduledTrainsWithUnknownRealtimeStatus() {
+        // Empty realtime board + two timetable departures: Next and Following cards, like the
+        // Live Activity, both marked scheduled.
         let app = launch(scenario: "scheduleFallback")
         let scheduled = element(app, "next-train-scheduled")
         XCTAssertTrue(scheduled.waitForExistence(timeout: timeout))
         assertOnScreen(app, scheduled, "next-train-scheduled")
-        XCTAssertTrue(scheduled.label.hasPrefix("Scheduled train to World Trade Center"), scheduled.label)
-        XCTAssertTrue(scheduled.label.contains("No real-time status reported"), scheduled.label)
+        XCTAssertTrue(scheduled.label.hasPrefix("Next train, scheduled to World Trade Center"), scheduled.label)
+        XCTAssertTrue(scheduled.label.contains("departing"), scheduled.label)
+        XCTAssertTrue(scheduled.label.hasSuffix("No real-time status reported."), scheduled.label)
+        let following = element(app, "following-train-scheduled")
+        XCTAssertTrue(following.exists)
+        assertOnScreen(app, following, "following-train-scheduled")
+        XCTAssertTrue(following.label.hasPrefix("Following train, scheduled to World Trade Center"), following.label)
+        XCTAssertTrue(following.label.hasSuffix("No real-time status reported."), following.label)
+        XCTAssertTrue(app.staticTexts["Next · Scheduled"].exists || app.staticTexts["NEXT · SCHEDULED"].exists)
+        XCTAssertTrue(element(app, "freshness-footer").label.hasPrefix("Real-time feed updated"))
         XCTAssertTrue(element(app, "more-destinations").label.contains("selected WTC"))
         XCTAssertFalse(element(app, "next-train").exists)
+        XCTAssertFalse(element(app, "following-train").exists)
+        XCTAssertFalse(element(app, "following-train-placeholder").exists)
         XCTAssertFalse(element(app, "state-no-trains").exists)
+        // As with the Live Activity, timetable trains can be tracked.
+        XCTAssertTrue(element(app, "live-activity-button").exists)
         attachScreenshot(app, "schedule-fallback")
     }
 

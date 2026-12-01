@@ -756,7 +756,8 @@ private struct HorizontalBoardPanGesture: UIGestureRecognizerRepresentable {
 }
 
 /// One destination page inside `BoardPager`: trains (next + following/placeholder), scheduled
-/// fallback, no-trains, offline, or native redacted loading cards.
+/// fallback (two timetable trains as Next + Following, like the Live Activity; a lone one as
+/// `ScheduledTrainCard`), no-trains, offline, or native redacted loading cards.
 private struct BoardPageContent: View {
     let model: BoardModel
     let destination: StationCode
@@ -767,14 +768,16 @@ private struct BoardPageContent: View {
     let startLiveActivity: () -> Void
 
     var body: some View {
-        let scheduled = model.nextScheduledDeparture(toward: destination, now: now)
+        let scheduled = model.scheduledTrains(toward: destination, now: now)
         Group {
             if let board = model.board(toward: destination, now: now) {
-                if board.trains.isEmpty {
+                if board.trains.isEmpty, scheduled.count >= 2 {
+                    trainsLayout(next: scheduled[0], following: scheduled[1])
+                } else if board.trains.isEmpty {
                     VStack(spacing: 12) {
                         stripAloneCard
-                        if let scheduled {
-                            scheduledCard(scheduled)
+                        if let scheduled = scheduled.first {
+                            ScheduledTrainCard(train: scheduled, now: now)
                         } else {
                             NoTrainsState(
                                 destination: StationCatalog.station(destination),
@@ -793,7 +796,7 @@ private struct BoardPageContent: View {
             } else if let error = model.errorMessage {
                 VStack(spacing: 12) {
                     stripAloneCard
-                    if let scheduled { scheduledCard(scheduled) }
+                    if let scheduled = scheduled.first { ScheduledTrainCard(train: scheduled, now: now) }
                     OfflineState(message: error, isRetrying: model.isLoading, recordsNotice: isCurrent) {
                         Task { await model.refresh() }
                     }
@@ -803,10 +806,6 @@ private struct BoardPageContent: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.snapshot != nil)
-    }
-
-    private func scheduledCard(_ departure: Date) -> some View {
-        ScheduledTrainCard(destination: StationCatalog.station(destination), departure: departure, now: now)
     }
 
     /// Without a next card the strip is normally hidden; while an activity is active (or
@@ -824,6 +823,7 @@ private struct BoardPageContent: View {
 
     /// Next card (with the Live Activity strip) and following card: realtime, else the timetable's
     /// scheduled departure (same card, marked "Scheduled"), else the compact same-height placeholder.
+    /// With an empty realtime board both cards can be timetable trains.
     private func trainsLayout(next: TrainArrival, following: TrainArrival?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 0) {
@@ -832,8 +832,10 @@ private struct BoardPageContent: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(next.spokenDescription(prefix: "Next train", at: now))
-                    .accessibilityIdentifier("next-train")
+                    .accessibilityLabel(next.spokenDescription(
+                        prefix: TrainCardProminence.next.spokenPrefix(scheduled: next.isScheduled), at: now
+                    ))
+                    .accessibilityIdentifier(TrainCardProminence.next.identifier(scheduled: next.isScheduled))
                 Divider()
                 LiveActivityStrip(controller: liveActivities, trip: trip, start: startLiveActivity, recordsErrors: isCurrent)
                     .padding(.horizontal, 16)

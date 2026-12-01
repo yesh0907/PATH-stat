@@ -64,33 +64,64 @@ struct ScheduledFollowingTests {
 
     @Test func scheduleEnumeratesDepartures() {
         let schedule = TrainSchedule.sample(now: now, trip: trip, offsets: [600, 60, 1200])
-        #expect(schedule.departures(for: trip, after: now, limit: 2) == [at(1), at(10)])
-        #expect(schedule.departures(for: trip, after: at(1), limit: 5) == [at(10), at(20)])
+        #expect(schedule.departures(for: trip, after: now, limit: 2).map(\.date) == [at(1), at(10)])
+        #expect(schedule.departures(for: trip, after: at(1), limit: 5).map(\.date) == [at(10), at(20)])
         #expect(schedule.departures(for: .groveTo33rd, after: now, limit: 2).isEmpty)
     }
 
     @Test func followingDepartureUsesTheTimetable() {
         let schedule = TrainSchedule.sample(now: now, trip: trip, offsets: [240, 840, 1440])
-        #expect(schedule.followingDeparture(for: trip, after: at(4), now: now) == at(14))
-        #expect(schedule.followingDeparture(for: trip, after: at(5.5), now: now) == at(14))
-        #expect(schedule.followingDeparture(for: trip, after: at(8), now: now) == at(14))
+        #expect(schedule.followingDeparture(for: trip, after: at(4), now: now)?.date == at(14))
+        #expect(schedule.followingDeparture(for: trip, after: at(5.5), now: now)?.date == at(14))
+        #expect(schedule.followingDeparture(for: trip, after: at(8), now: now)?.date == at(14))
         #expect(schedule.followingDeparture(for: .groveTo33rd, after: at(4), now: now) == nil)
     }
 
     @Test func scheduledArrivalCarriesLineAndMarker() {
-        let wtc = TrainArrival.scheduled(trip: .groveToWTC, departure: at(9))
+        let wtc = TrainArrival.scheduled(trip: .groveToWTC, departure: ScheduledDeparture(date: at(9)))
         #expect(wtc.isScheduled)
         #expect(wtc.line == .newarkWTC)
         #expect(wtc.lineColors == ["D93A30"])
         #expect(wtc.displayHeadsign == "World Trade Center")
         #expect(wtc.arrival == at(9))
         // Two lines serve Grove St → 33rd St, so the timetable can't name one.
-        let ambiguous = TrainArrival.scheduled(trip: .groveTo33rd, departure: at(9))
+        let ambiguous = TrainArrival.scheduled(trip: .groveTo33rd, departure: ScheduledDeparture(date: at(9)))
         #expect(ambiguous.line == nil && ambiguous.lineColors.isEmpty)
     }
 
+    @Test func scheduledArrivalUsesTheTripHeadsignForAnIntermediateDestination() {
+        // Grove St → 23rd St trains run to 33rd St: the card names the train, not the stop.
+        let toTwentyThird = Trip.route(from: .groveStreet, to: .twentyThirdStreet)
+        let train = TrainArrival.scheduled(
+            trip: toTwentyThird, departure: ScheduledDeparture(date: at(9), headsign: "33rd Street")
+        )
+        #expect(train.headsign == "33rd Street")
+        #expect(train.displayHeadsign == "33rd Street")
+        #expect(train.target == nil)
+        // A "via" headsign keeps the full text; the card shows the terminal part.
+        let via = TrainArrival.scheduled(
+            trip: toTwentyThird, departure: ScheduledDeparture(date: at(9), headsign: "33rd Street via Hoboken")
+        )
+        #expect(via.headsign == "33rd Street via Hoboken" && via.displayHeadsign == "33rd Street")
+        // No or empty headsign: the previous fallback (the trip's destination).
+        for missing in [String?.none, ""] {
+            let fallback = TrainArrival.scheduled(trip: toTwentyThird, departure: ScheduledDeparture(date: at(9), headsign: missing))
+            #expect(fallback.headsign == "23rd Street" && fallback.target == .twentyThirdStreet)
+            #expect(fallback.displayHeadsign == "23rd Street")
+        }
+    }
+
+    @Test func followingDepartureKeepsItsHeadsign() {
+        let toTwentyThird = Trip.route(from: .groveStreet, to: .twentyThirdStreet)
+        let schedule = TrainSchedule.sample(now: now, trip: toTwentyThird, offsets: [240, 840], headsign: "33rd Street")
+        #expect(schedule.followingDeparture(for: toTwentyThird, after: at(4), now: now)
+            == ScheduledDeparture(date: at(14), headsign: "33rd Street"))
+        #expect(schedule.scheduledTrains(for: toTwentyThird, after: now, limit: 2).map(\.displayHeadsign)
+            == ["33rd Street", "33rd Street"])
+    }
+
     @Test func realtimeArrivalsDecodeWithoutTheScheduledFlag() throws {
-        let train = TrainArrival.scheduled(trip: .groveToWTC, departure: at(9))
+        let train = TrainArrival.scheduled(trip: .groveToWTC, departure: ScheduledDeparture(date: at(9)))
         let data = try JSONEncoder().encode(train)
         #expect(try JSONDecoder().decode(TrainArrival.self, from: data).isScheduled)
         var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -127,5 +158,33 @@ struct ScheduledFollowingTests {
         let none = BoardModel(store: makeStore(), initialSnapshot: single)
         none.select(trip, manual: false)
         #expect(none.scheduledFollowing(toward: .worldTradeCenter, now: now) == nil)
+    }
+
+    @MainActor
+    @Test func emptyRealtimeBoardGetsTwoScheduledTrainsLikeTheLiveActivity() {
+        let toTwentyThird = Trip.route(from: .groveStreet, to: .twentyThirdStreet)
+        let schedule = TrainSchedule.sample(
+            now: now, trip: toTwentyThird, offsets: [300, 900, 1500], headsign: "33rd Street"
+        )
+        let model = BoardModel(store: makeStore(), initialSnapshot: .sampleNoTrains(now: now), initialSchedule: schedule)
+        model.select(toTwentyThird, manual: false)
+        let trains = model.scheduledTrains(toward: .twentyThirdStreet, now: now)
+        #expect(trains.map(\.arrival) == [at(5), at(15)])
+        #expect(trains.allSatisfy { $0.isScheduled && $0.displayHeadsign == "33rd Street" })
+        #expect(model.nextScheduledDeparture(toward: .twentyThirdStreet, now: now) == trains.first?.arrival)
+        // The same two trains the Live Activity tracks for that trip.
+        let activity = TrainActivityPlanner.state(
+            trip: toTwentyThird, snapshot: .sampleNoTrains(now: now), fetchFailed: false, schedule: schedule,
+            now: now, endsAt: now.addingTimeInterval(TrainActivityPlanner.defaultDuration)
+        )
+        #expect(activity.trains == trains)
+
+        // Realtime trains (or no timetable) leave the board alone.
+        let live = BoardModel(store: makeStore(), initialSnapshot: .sampleTrains(now: now), initialSchedule: schedule)
+        live.select(toTwentyThird, manual: false)
+        #expect(live.scheduledTrains(toward: .twentyThirdStreet, now: now).isEmpty)
+        let noTimetable = BoardModel(store: makeStore(), initialSnapshot: .sampleNoTrains(now: now))
+        noTimetable.select(toTwentyThird, manual: false)
+        #expect(noTimetable.scheduledTrains(toward: .twentyThirdStreet, now: now).isEmpty)
     }
 }

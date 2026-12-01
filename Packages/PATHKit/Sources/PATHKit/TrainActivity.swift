@@ -89,8 +89,7 @@ public enum TrainActivityPlanner {
                     trains.append(.scheduled(trip: trip, departure: departure))
                 }
             } else if trains.isEmpty {
-                trains = schedule.departures(for: trip, after: now.addingTimeInterval(-grace), limit: 2)
-                    .map { .scheduled(trip: trip, departure: $0) }
+                trains = schedule.scheduledTrains(for: trip, after: now.addingTimeInterval(-grace), limit: 2)
             }
         }
 
