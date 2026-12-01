@@ -63,7 +63,9 @@ extension TrainArrival {
     /// A timetable departure for `trip`, shaped like a realtime train so cards and Live
     /// Activity views can render it; `isScheduled` marks it. The timetable doesn't say which
     /// service runs, so `line` (and its colours) is set only when exactly one line serves the trip.
-    public static func scheduled(trip: Trip, departure: Date, now: Date) -> TrainArrival {
+    /// It has no feed update time either, so `lastUpdated` is the departure itself: a stable
+    /// placeholder that keeps replanned Live Activity content unchanged when nothing changed.
+    public static func scheduled(trip: Trip, departure: Date) -> TrainArrival {
         let lines = StationCatalog.lines(serving: trip.origin, to: trip.destination)
         let line = lines.count == 1 ? lines[0] : nil
         let destination = StationCatalog.station(trip.destination)
@@ -78,7 +80,7 @@ extension TrainArrival {
             lineColors: line?.colorHex.split(separator: ",").map(String.init) ?? [],
             arrival: departure,
             arrivalTimeMessage: "",
-            lastUpdated: now,
+            lastUpdated: departure,
             isScheduled: true
         )
     }

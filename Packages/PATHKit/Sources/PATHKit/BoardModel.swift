@@ -76,7 +76,7 @@ public final class BoardModel {
               trains.count == 1, let next = trains.first else { return nil }
         let route = Trip.route(from: trip.origin, to: destination)
         return schedule.followingDeparture(for: route, after: next.arrival, now: now)
-            .map { TrainArrival.scheduled(trip: route, departure: $0, now: now) }
+            .map { TrainArrival.scheduled(trip: route, departure: $0) }
     }
 
     public func refreshSchedule() async {

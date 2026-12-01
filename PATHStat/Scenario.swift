@@ -148,7 +148,7 @@ enum Scenario: String, CaseIterable, Sendable {
         }
         let model = BoardModel(
             store: store, initialSnapshot: initialSnapshot,
-            initialSchedule: hasSampleSchedule ? .sample(now: now) : nil, fetch: fetchClosure
+            initialSchedule: sampleSchedule(now: now), fetch: fetchClosure
         )
         if hasSampleSchedule { model.select(.groveToWTC, manual: true) }
         return AppEnvironment(
@@ -164,6 +164,20 @@ enum Scenario: String, CaseIterable, Sendable {
 
     /// Whether the scenario ships the sample Grove St → WTC timetable (and opens on that trip).
     private var hasSampleSchedule: Bool { self == .scheduleFallback || self == .singleTrainScheduled }
+
+    /// `scheduleFallback`'s first train stays about nine minutes out; `singleTrainScheduled`
+    /// matches the realtime next train's slot (~95 s) so its following card exercises the normal
+    /// skip-the-same-train path, not only an unmatched/extra realtime train.
+    private func sampleSchedule(now: Date) -> TrainSchedule? {
+        switch self {
+        case .scheduleFallback:
+            .sample(now: now)
+        case .singleTrainScheduled:
+            .sample(now: now, trip: .groveToWTC, offsets: [95, 660, 1_260])
+        default:
+            nil
+        }
+    }
 
     static let liveActivityBackendArgument = "-LiveActivityBackend"
 

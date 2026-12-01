@@ -86,11 +86,11 @@ public enum TrainActivityPlanner {
         if let schedule, now < endsAt {
             if let next = trains.first, trains.count == 1 {
                 if let departure = schedule.followingDeparture(for: trip, after: next.arrival, now: now) {
-                    trains.append(.scheduled(trip: trip, departure: departure, now: now))
+                    trains.append(.scheduled(trip: trip, departure: departure))
                 }
             } else if trains.isEmpty {
                 trains = schedule.departures(for: trip, after: now.addingTimeInterval(-grace), limit: 2)
-                    .map { .scheduled(trip: trip, departure: $0, now: now) }
+                    .map { .scheduled(trip: trip, departure: $0) }
             }
         }
 

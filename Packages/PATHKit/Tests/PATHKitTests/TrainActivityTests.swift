@@ -249,6 +249,13 @@ struct TrainActivityScheduledTests {
         #expect(stale.map(\.isScheduled) == [true])
     }
 
+    @Test func replanningUnchangedTimetableContentKeepsItEqual() {
+        let snapshot = PATHSnapshot.sampleTrains(now: now, runsPerLine: 1)
+        let first = plan(snapshot: snapshot, offsets: [95, 700], at: now)
+        let replanned = plan(snapshot: snapshot, offsets: [95, 700], at: now.addingTimeInterval(5))
+        #expect(first == replanned)
+    }
+
     @Test func twoRealtimeTrainsAreLeftAlone() {
         let state = plan(snapshot: .sampleTrains(now: now, runsPerLine: 2), offsets: [95, 700])
         #expect(state.trains.count == 2 && state.trains.allSatisfy { !$0.isScheduled })

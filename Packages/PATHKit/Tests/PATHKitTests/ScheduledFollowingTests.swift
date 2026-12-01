@@ -78,19 +78,19 @@ struct ScheduledFollowingTests {
     }
 
     @Test func scheduledArrivalCarriesLineAndMarker() {
-        let wtc = TrainArrival.scheduled(trip: .groveToWTC, departure: at(9), now: now)
+        let wtc = TrainArrival.scheduled(trip: .groveToWTC, departure: at(9))
         #expect(wtc.isScheduled)
         #expect(wtc.line == .newarkWTC)
         #expect(wtc.lineColors == ["D93A30"])
         #expect(wtc.displayHeadsign == "World Trade Center")
         #expect(wtc.arrival == at(9))
         // Two lines serve Grove St → 33rd St, so the timetable can't name one.
-        let ambiguous = TrainArrival.scheduled(trip: .groveTo33rd, departure: at(9), now: now)
+        let ambiguous = TrainArrival.scheduled(trip: .groveTo33rd, departure: at(9))
         #expect(ambiguous.line == nil && ambiguous.lineColors.isEmpty)
     }
 
     @Test func realtimeArrivalsDecodeWithoutTheScheduledFlag() throws {
-        let train = TrainArrival.scheduled(trip: .groveToWTC, departure: at(9), now: now)
+        let train = TrainArrival.scheduled(trip: .groveToWTC, departure: at(9))
         let data = try JSONEncoder().encode(train)
         #expect(try JSONDecoder().decode(TrainArrival.self, from: data).isScheduled)
         var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
