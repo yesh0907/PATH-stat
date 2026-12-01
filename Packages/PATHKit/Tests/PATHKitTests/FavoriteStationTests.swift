@@ -332,7 +332,7 @@ struct FavoriteStationTests {
         // The smart default trip follows the first quick pick (Work); without favorites it is 33rd St.
         #expect(TripPlanner.quickDestinations(from: .groveStreet, favorites: defaults) == [.twentyThirdStreet, .thirtyThirdStreet])
         #expect(TripPlanner.smartTrip(nearest: .groveStreet, favorites: defaults).destination == .twentyThirdStreet)
-        #expect(TripPlanner.smartTrip(nearest: .groveStreet) == .groveTo33rd)
+        #expect(TripPlanner.smartTrip(nearest: .groveStreet, favorites: []) == .groveTo33rd)
 
         // At 23rd St: Work is current station, Home is reachable → [Home, 33rd St].
         #expect(TripPlanner.quickDestinations(from: .twentyThirdStreet, favorites: defaults) == [.groveStreet, .thirtyThirdStreet])
@@ -399,8 +399,8 @@ struct FavoriteStationTests {
         #expect(!from23rd.contains(.goingHome))
 
         // Smart trip keeps its classic "Going home" preset title.
-        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet) == .goingHome)
-        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet).title == "Going home")
+        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet, favorites: []) == .goingHome)
+        #expect(TripPlanner.smartTrip(nearest: .twentyThirdStreet, favorites: []).title == "Going home")
 
         // Also carries the renamed Home nickname when lastNearestStation is another station or nil.
         let fromNewport = TripPlanner.suggestedTrips(favorites: favorites, lastNearestStation: .newport)

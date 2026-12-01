@@ -12,8 +12,7 @@ The smart trip rule (`TripPlanner.smartTrip(nearest:favorites:)`, used by `defau
 destination (the first directly reachable favorite in favorite order — `Work`/23rd St by
 default — else 33rd St); everywhere else → home to Grove St
 (23rd St keeps the "Going home" preset name). Without a location the last trip still wins; the
-favorites-less overloads keep Grove St → 33rd St. The app
-remembers the nearest station of the last fix as `TripStore.lastNearestStation` in the App
+app remembers the nearest station of the last fix as `TripStore.lastNearestStation` in the App
 Group store — a station code only, never coordinates; the widget's "Smart routing"
 mode (the default, raw value `nearest`) uses it when it can't get a fix, and the
 "Next PATH train" App Shortcut (`StartSmartTrainActivityIntent`) always uses it (an intent

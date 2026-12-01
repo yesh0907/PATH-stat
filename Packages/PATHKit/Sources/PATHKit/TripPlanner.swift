@@ -11,17 +11,12 @@ public enum TripPlanner {
     public static let homeStation: StationCode = .groveStreet
     public static let workStation: StationCode = .twentyThirdStreet
 
-    /// The smart trip for a rider whose nearest station is `nearest`: at (or without) Grove St
-    /// the commute preset Grove St → 33rd St; everywhere else the way home — every station
-    /// reaches Grove St on one line. 23rd St → Grove St keeps the "Going home" preset name.
-    public static func smartTrip(nearest: StationCode?) -> Trip {
-        smartTrip(nearest: nearest, favorites: [])
-    }
-
-    /// Favorites-aware smart trip. At (or without) Grove St it goes to the first quick-pick
-    /// destination (`quickDestinations`), so the initial selection matches the first tab: the
-    /// first directly reachable favorite in favorite order, else 33rd St. Elsewhere it is
-    /// unchanged: the way home.
+    /// The smart trip for a rider whose nearest station is `nearest`. At (or without) Grove St
+    /// it goes to the first quick-pick destination (`quickDestinations`), so the initial
+    /// selection matches the first tab: the first directly
+    /// reachable favorite in favorite order, else 33rd St. Elsewhere it is unchanged: the way
+    /// home — every station reaches Grove St on one line. 23rd St → Grove St keeps the
+    /// "Going home" preset name.
     public static func smartTrip(nearest: StationCode?, favorites: [FavoriteStation]) -> Trip {
         guard let nearest, nearest != homeStation else {
             let first = quickDestinations(from: homeStation, favorites: favorites).first ?? .thirtyThirdStreet
@@ -90,14 +85,8 @@ public enum TripPlanner {
         StationCatalog.stations(nearest: location).first?.station.code
     }
 
-    /// The default trip: the smart trip for the nearest station with a location;
-    /// without one, `lastTrip`, else Grove St → 33rd St.
-    public static func defaultTrip(location: CLLocation?, lastTrip: Trip?) -> Trip {
-        defaultTrip(location: location, lastTrip: lastTrip, favorites: [])
-    }
-
-    /// Favorites-aware default trip; `lastTrip` still wins when there is no location, and
-    /// without either the smart trip at Grove St applies.
+    /// The default trip: the smart trip for the nearest station with a location; without one,
+    /// `lastTrip`, else the smart trip at Grove St.
     public static func defaultTrip(location: CLLocation?, lastTrip: Trip?, favorites: [FavoriteStation]) -> Trip {
         guard let location else { return lastTrip ?? smartTrip(nearest: nil, favorites: favorites) }
         return smartTrip(nearest: nearestStation(to: location), favorites: favorites)
