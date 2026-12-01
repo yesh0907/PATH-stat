@@ -15,7 +15,18 @@ public enum TripPlanner {
     /// the commute preset Grove St → 33rd St; everywhere else the way home — every station
     /// reaches Grove St on one line. 23rd St → Grove St keeps the "Going home" preset name.
     public static func smartTrip(nearest: StationCode?) -> Trip {
-        guard let nearest, nearest != homeStation else { return .groveTo33rd }
+        smartTrip(nearest: nearest, favorites: [])
+    }
+
+    /// Favorites-aware smart trip. At (or without) Grove St it goes to the first quick-pick
+    /// destination (`quickDestinations`), so the initial selection matches the first tab: the
+    /// first directly reachable favorite in favorite order, else 33rd St. Elsewhere it is
+    /// unchanged: the way home.
+    public static func smartTrip(nearest: StationCode?, favorites: [FavoriteStation]) -> Trip {
+        guard let nearest, nearest != homeStation else {
+            let first = quickDestinations(from: homeStation, favorites: favorites).first ?? .thirtyThirdStreet
+            return Trip.route(from: homeStation, to: first)
+        }
         return Trip.route(from: nearest, to: homeStation)
     }
 
@@ -82,8 +93,14 @@ public enum TripPlanner {
     /// The default trip: the smart trip for the nearest station with a location;
     /// without one, `lastTrip`, else Grove St → 33rd St.
     public static func defaultTrip(location: CLLocation?, lastTrip: Trip?) -> Trip {
-        guard let location else { return lastTrip ?? .groveTo33rd }
-        return smartTrip(nearest: nearestStation(to: location))
+        defaultTrip(location: location, lastTrip: lastTrip, favorites: [])
+    }
+
+    /// Favorites-aware default trip; `lastTrip` still wins when there is no location, and
+    /// without either the smart trip at Grove St applies.
+    public static func defaultTrip(location: CLLocation?, lastTrip: Trip?, favorites: [FavoriteStation]) -> Trip {
+        guard let location else { return lastTrip ?? smartTrip(nearest: nil, favorites: favorites) }
+        return smartTrip(nearest: nearestStation(to: location), favorites: favorites)
     }
 
     /// The two one-tap destinations for the direction control:

@@ -7,17 +7,22 @@ package `Packages/PATHKit` (including the screen's `@MainActor @Observable Board
 timeline logic is PATHKit's `WidgetTimeline`, and it shares data with the app through the App
 Group `group.com.yesh0907.PATHStat` (`TripStore.shared`, `SnapshotCache.shared`).
 
-The smart trip rule (`TripPlanner.smartTrip`): at/without Grove St → Grove St → 33rd St;
-everywhere else → home to Grove St (23rd St keeps the "Going home" preset name). The app
+The smart trip rule (`TripPlanner.smartTrip(nearest:favorites:)`, used by `defaultTrip` and
+`BoardModel` with its current favorites): at/without Grove St → Grove St → the first quick-pick
+destination (the first directly reachable favorite in favorite order — `Work`/23rd St by
+default — else 33rd St); everywhere else → home to Grove St
+(23rd St keeps the "Going home" preset name). Without a location the last trip still wins; the
+favorites-less overloads keep Grove St → 33rd St. The app
 remembers the nearest station of the last fix as `TripStore.lastNearestStation` in the App
 Group store — a station code only, never coordinates; the widget's "Smart routing"
 mode (the default, raw value `nearest`) uses it when it can't get a fix, and the
 "Next PATH train" App Shortcut (`StartSmartTrainActivityIntent`) always uses it (an intent
 doesn't request a fix), resolving through `TripPlanner.widgetSmartTrip` like the smart widget.
 
-The widget's smart mode and the smart Live Activity use `TripPlanner.widgetSmartTrip` (the app's
-`smartTrip` is unchanged): at/without Grove St it goes to the first reachable non-home favorite
-(normally `Grove St → Work`), else 33rd St; elsewhere home, named for the Home nickname. The
+The widget's smart mode and the smart Live Activity use `TripPlanner.widgetSmartTrip` (rather
+than the app's `smartTrip`, because widget trips carry favorite nicknames): at/without Grove St
+it goes to the first reachable non-home favorite (normally `Grove St → Work`), else 33rd St;
+elsewhere home, named for the Home nickname. The
 widget's other modes are `To station` (Grove St → station) and `From station` (station → Grove St)
 with one favorites-first picker (`TripPlanner.widgetStationOptions`); an unset or invalid station
 falls back to the smart routing trip at Grove St. Legacy saved/custom widget configurations are not
@@ -29,8 +34,8 @@ presets in `TripStore` while preserving the implicit `Work` default when the old
 is absent). There is no Favorites section below the board; instead, favorites live in the
 three-segment direction control (`TripPlanner.quickDestinations`): directly reachable favorites
 fill the two equal-width quick-pick segments first in favorite order, with remaining slots
-filled by smart picks (at Grove St: `Work` + `33rd St`, still defaulting to `33rd St`; near
-23rd St: `Home` + `33rd St`). The `More` dropdown lists all destinations, shows unreachable
+filled by smart picks (at Grove St: `Work` + `33rd St`, with the first pick (`Work`) selected
+by default; near 23rd St: `Home` + `33rd St`). The `More` dropdown lists all destinations, shows unreachable
 favorites disabled with `"You're here"` or `"No direct train"`, and opens `EditFavoritesView`
 (`Edit Favorites…`) to add, rename, reorder, and remove favorites. The train board (`BoardPager`)
 renders only the active destination in layout flow (so the visible page always matches the

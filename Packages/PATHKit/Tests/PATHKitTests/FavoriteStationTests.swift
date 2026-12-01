@@ -292,12 +292,46 @@ struct FavoriteStationTests {
 
     // MARK: Quick destinations & suggested trips
 
+    @Test func groveDefaultFollowsFirstReachableFavorite() {
+        let wtc = FavoriteStation(station: .worldTradeCenter, nickname: "Downtown")
+        let reordered = [wtc] + FavoriteStation.defaults
+        #expect(TripPlanner.smartTrip(nearest: .groveStreet, favorites: reordered) == .groveToWTC)
+        #expect(TripPlanner.smartTrip(nearest: nil, favorites: reordered) == .groveToWTC)
+        #expect(TripPlanner.defaultTrip(location: nil, lastTrip: nil, favorites: reordered) == .groveToWTC)
+
+        // Only Home (the current station) is saved: nothing reachable, so 33rd St.
+        let onlyHome = [FavoriteStation.defaults[0]]
+        #expect(TripPlanner.smartTrip(nearest: .groveStreet, favorites: onlyHome) == .groveTo33rd)
+        #expect(TripPlanner.smartTrip(nearest: .groveStreet, favorites: []) == .groveTo33rd)
+
+        // Away from Grove St the favorites don't matter; lastTrip still wins without a location.
+        #expect(TripPlanner.smartTrip(nearest: .hoboken, favorites: reordered) == Trip(origin: .hoboken, destination: .groveStreet))
+        #expect(TripPlanner.defaultTrip(location: nil, lastTrip: .goingHome, favorites: reordered) == .goingHome)
+    }
+
+    @Test func boardModelDefaultFollowsReorderedFavorites() {
+        let store = makeStore()
+        store.favoriteStations = [
+            FavoriteStation(station: .worldTradeCenter, nickname: "Downtown"),
+            FavoriteStation(station: .twentyThirdStreet, nickname: "Work"),
+        ]
+        let model = makeModel(store: store)
+        #expect(model.trip == .groveToWTC)
+        model.locationDidChange(nil, authorization: .denied)
+        #expect(model.trip.sameRoute(as: .groveToWTC))
+
+        store.favoriteStations = []
+        let empty = makeModel(store: store)
+        #expect(empty.trip.sameRoute(as: .groveTo33rd))
+    }
+
     @Test func quickDestinationsPutReachableFavoritesFirstThenSmartPicks() {
         let defaults = FavoriteStation.defaults // Home (GRV), Work (23S)
 
         // At Grove St: Home is current station ("You're here"), Work is reachable → [Work, 33rd St].
-        // Smart default trip stays Grove St → 33rd St.
+        // The smart default trip follows the first quick pick (Work); without favorites it is 33rd St.
         #expect(TripPlanner.quickDestinations(from: .groveStreet, favorites: defaults) == [.twentyThirdStreet, .thirtyThirdStreet])
+        #expect(TripPlanner.smartTrip(nearest: .groveStreet, favorites: defaults).destination == .twentyThirdStreet)
         #expect(TripPlanner.smartTrip(nearest: .groveStreet) == .groveTo33rd)
 
         // At 23rd St: Work is current station, Home is reachable → [Home, 33rd St].

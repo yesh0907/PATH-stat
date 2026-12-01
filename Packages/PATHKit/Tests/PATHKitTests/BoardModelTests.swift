@@ -41,7 +41,7 @@ struct BoardModelTests {
     @Test func deniedThenAuthorizedReResolves() {
         let model = makeModel()
         model.locationDidChange(nil, authorization: .denied)
-        #expect(model.trip.sameRoute(as: .groveTo33rd))
+        #expect(model.trip.sameRoute(as: Trip.route(from: .groveStreet, to: .twentyThirdStreet)))
 
         model.locationDidChange(near23rd, authorization: .authorized)
         #expect(model.trip == .goingHome)
@@ -50,7 +50,7 @@ struct BoardModelTests {
     @Test func freshFixReResolves() {
         let model = makeModel()
         model.locationDidChange(nearGrove, authorization: .authorized)
-        #expect(model.trip.sameRoute(as: .groveTo33rd))
+        #expect(model.trip.sameRoute(as: Trip.route(from: .groveStreet, to: .twentyThirdStreet)))
 
         model.locationDidChange(near23rd, authorization: .authorized)
         #expect(model.trip == .goingHome)

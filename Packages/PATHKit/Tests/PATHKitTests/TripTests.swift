@@ -278,7 +278,11 @@ struct TripPlannerTests {
         #expect(TripPlanner.nearestStation(to: nearHoboken) == .hoboken)
     }
 
-    @Test func nearGroveGoesToThirtyThird() {
+    @Test func nearGroveUsesFavoritesAwareDefault() {
+        // Without favorites the fallback is 33rd St; with the defaults the first quick pick (Work) wins.
+        let work = Trip.route(from: .groveStreet, to: .twentyThirdStreet)
+        #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: nil, favorites: FavoriteStation.defaults) == work)
+        #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: .groveToWTC, favorites: FavoriteStation.defaults) == work)
         #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: nil) == .groveTo33rd)
         #expect(TripPlanner.defaultTrip(location: nearGrove, lastTrip: .groveToWTC) == .groveTo33rd)
         // Far from Grove but still nearest to it: same commute preset.

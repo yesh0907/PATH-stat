@@ -8,6 +8,9 @@ final class InteractionUITests: PATHStatUITestCase {
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
         let header = element(app, "station-header")
         XCTAssertTrue(header.waitForExistence(timeout: timeout))
+        // The Grove St default is Work; pick 33rd St so it carries over to Newport.
+        element(app, "destination-33S").tap()
+        wait(for: element(app, "destination-33S"), "isSelected == true")
         header.tap()
 
         // Change origin to Newport (33rd St stays selected as a More destination while quick picks
@@ -34,28 +37,31 @@ final class InteractionUITests: PATHStatUITestCase {
     @MainActor
     func testDirectionControlSwipesBetweenQuickPicks() {
         // At Grove St with default favorites (Home, Work), quick picks read Work (left) then 33rd St (right),
-        // starting on 33rd St per the smart rule.
+        // starting on the first quick pick, Work.
         let app = launch(scenario: "trains", location: "40.7190,-74.0430")
         let control = element(app, "direction-control")
         XCTAssertTrue(control.waitForExistence(timeout: timeout))
-        XCTAssertTrue(element(app, "destination-33S").isSelected)
-
-        control.swipeRight()
-        wait(for: element(app, "destination-23S"), "isSelected == true")
+        XCTAssertTrue(element(app, "destination-23S").isSelected)
         XCTAssertFalse(element(app, "destination-33S").isSelected)
 
-        // Already at the leftmost quick pick: another right swipe changes nothing.
+        // Already at the leftmost quick pick: a right swipe changes nothing.
         control.swipeRight()
         XCTAssertTrue(element(app, "destination-23S").isSelected)
 
         control.swipeLeft()
         wait(for: element(app, "destination-33S"), "isSelected == true")
+        XCTAssertFalse(element(app, "destination-23S").isSelected)
 
         // Already at the rightmost quick pick: another left swipe changes nothing.
         control.swipeLeft()
         XCTAssertTrue(element(app, "destination-33S").isSelected)
 
+        control.swipeRight()
+        wait(for: element(app, "destination-23S"), "isSelected == true")
+
         // Taps still work.
+        element(app, "destination-33S").tap()
+        wait(for: element(app, "destination-33S"), "isSelected == true")
         element(app, "destination-23S").tap()
         wait(for: element(app, "destination-23S"), "isSelected == true")
         XCTAssertTrue(element(app, "more-destinations").exists)
@@ -90,35 +96,37 @@ final class InteractionUITests: PATHStatUITestCase {
         let followingTrain = element(app, "following-train")
         let board = element(app, "train-board")
         XCTAssertTrue(nextTrain.waitForExistence(timeout: timeout))
-        XCTAssertTrue(element(app, "destination-33S").isSelected)
+        XCTAssertTrue(element(app, "destination-23S").isSelected)
 
         let controlBefore = element(app, "direction-control").frame
         let nextBefore = nextTrain.frame
         let followingBefore = followingTrain.frame
 
-        // Swipe right directly on the next-train card → moves from 33rd St (slot 2) to Work (slot 1).
-        nextTrain.swipeRight()
-        wait(for: element(app, "destination-23S"), "isSelected == true")
-        assertOnScreen(app, nextTrain, "next-train after swipe to Work")
-        assertFrameEqual(element(app, "direction-control").frame, controlBefore, label: "direction-control after swipe to Work")
-        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after swipe to Work")
-        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after swipe to Work")
-
-        // Swipe left directly on the next-train card → moves back to 33rd St.
+        // Swipe left directly on the next-train card → moves from Work (slot 1) to 33rd St (slot 2).
         nextTrain.swipeLeft()
         wait(for: element(app, "destination-33S"), "isSelected == true")
-        assertFrameEqual(element(app, "direction-control").frame, controlBefore, label: "direction-control after swipe back to 33rd St")
-        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after swipe back to 33rd St")
-        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after swipe back to 33rd St")
+        assertOnScreen(app, nextTrain, "next-train after swipe to 33rd St")
+        assertFrameEqual(element(app, "direction-control").frame, controlBefore, label: "direction-control after swipe to 33rd St")
+        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after swipe to 33rd St")
+        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after swipe to 33rd St")
 
-        // Swipe right on the following-train card → moves to Work.
-        followingTrain.swipeRight()
+        // Swipe right directly on the next-train card → moves back to Work.
+        nextTrain.swipeRight()
         wait(for: element(app, "destination-23S"), "isSelected == true")
+        assertFrameEqual(element(app, "direction-control").frame, controlBefore, label: "direction-control after swipe back to Work")
+        assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after swipe back to Work")
+        assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after swipe back to Work")
+
+        // Swipe left on the following-train card → moves to 33rd St.
+        followingTrain.swipeLeft()
+        wait(for: element(app, "destination-33S"), "isSelected == true")
         assertFrameEqual(nextTrain.frame, nextBefore, label: "next-train after following-card swipe")
         assertFrameEqual(followingTrain.frame, followingBefore, label: "following-train after following-card swipe")
 
-        // Swipe left on the board container → moves back to 33rd St.
-        board.swipeLeft()
+        // Swipe right on the board container → moves back to Work, then return to 33rd St.
+        board.swipeRight()
+        wait(for: element(app, "destination-23S"), "isSelected == true")
+        element(app, "destination-33S").tap()
         wait(for: element(app, "destination-33S"), "isSelected == true")
 
         // Select WTC via More, swipe right to 33rd St, then swipe left on content back to WTC.
@@ -166,9 +174,9 @@ final class InteractionUITests: PATHStatUITestCase {
         XCTAssertTrue(homeItem.waitForExistence(timeout: timeout))
         XCTAssertFalse(homeItem.isEnabled, "Current-station favorite should be disabled in More menu")
         attachScreenshot(app, "more-menu-grove-disabled-home")
-        // Dismiss menu by tapping 33rd St (still selected) or tapping outside.
-        element(app, "menu-destination-33S").tap()
-        XCTAssertTrue(element(app, "destination-33S").isSelected)
+        // Dismiss menu by tapping Work (still selected) or tapping outside.
+        element(app, "menu-destination-23S").tap()
+        XCTAssertTrue(element(app, "destination-23S").isSelected)
 
         // Switch origin to Newark: Work (23rd St) has no direct train and appears disabled.
         let header = element(app, "station-header")
