@@ -22,7 +22,8 @@ final class PATHStatUITests: PATHStatUITestCase {
         let next = element(app, "next-train")
         XCTAssertTrue(next.waitForExistence(timeout: timeout))
         assertOnScreen(app, next, "next-train")
-        XCTAssertTrue(next.label.hasPrefix("Next train to 23rd Street"), next.label)
+        // The card names the train's line terminus; Grove St → 23rd St rides the Journal Square–33rd St line.
+        XCTAssertTrue(next.label.hasPrefix("Next train to 33rd Street"), next.label)
         XCTAssertTrue(next.label.contains(" line, arriving "), next.label)
         XCTAssertTrue(element(app, "following-train").exists)
         XCTAssertFalse(element(app, "later-trains").exists)
