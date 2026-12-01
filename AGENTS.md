@@ -132,10 +132,16 @@ keep identifiers stable when editing views.
 In live mode PATHKit's `ScheduleRepository` downloads the
 [Port Authority PATH GTFS schedule](https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip)
 and caches the last valid ZIP in the App Group (or caches directory without it). The app refreshes
-it daily while active. Each scheduled departure keeps its GTFS trip's `trip_headsign`
-(`ScheduledDeparture.headsign`), so an intermediate destination names the train's real terminus
-(Grove St → 23rd St reads "33rd Street"); trips sharing a departure second keep any headsign over
-none, then the lexicographically smallest; without one, cards fall back to the trip's destination.
+it daily while active. Each scheduled departure carries a direction-specific headsign
+(`ScheduledDeparture.headsign`, `TrainSchedule.directionalHeadsign`), so an intermediate
+destination names the train's real terminus (Grove St → 23rd St reads "33rd Street"). PATH's
+`trip_headsign` is a route pair shared by both directions ("Newark - World Trade Center",
+"Journal Square - 33rd Street via Hoboken"), so an `A - B [via X]` value resolves to the endpoint
+matching the trip's last stop (else the one opposite its first stop), keeping the `via X`
+qualifier; a trip ending at neither endpoint, or with a blank headsign, is named for its last
+stop; other values are kept as is; `direction_id` is ignored. Trips sharing a departure second
+keep any headsign over none, then the lexicographically smallest; with none, cards fall back to
+the trip's destination.
 When the realtime board is empty (`BoardModel.scheduledTrains`, shared with the Live Activity via
 `TrainSchedule.scheduledTrains`), the next two scheduled departures fill the normal Next and
 Following cards (clock + `Next · Scheduled` / `Following · Scheduled` eyebrows,

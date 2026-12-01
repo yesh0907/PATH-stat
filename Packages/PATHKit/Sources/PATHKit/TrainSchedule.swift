@@ -9,8 +9,11 @@ enum ScheduleError: Error {
 /// One timetable departure: when it leaves the origin and where the GTFS trip is headed.
 public struct ScheduledDeparture: Hashable, Sendable {
     public let date: Date
-    /// The trip's `trip_headsign` (trips.txt), trimmed, e.g. "33rd Street" for a Grove St →
-    /// 23rd St departure; nil when the feed leaves it absent or empty.
+    /// Where this train runs to, in this direction, shaped like a realtime headsign: e.g.
+    /// "33rd Street" for a Grove St → 23rd St departure, "Journal Square via Hoboken" for a
+    /// westbound via-Hoboken train. Derived from the trip's `trip_headsign` and its stop
+    /// sequence (`TrainSchedule.directionalHeadsign`), not the raw route-style value; nil when
+    /// neither says anything.
     public let headsign: String?
 
     public init(date: Date, headsign: String? = nil) {
@@ -119,8 +122,7 @@ public struct TrainSchedule: Sendable {
         for row in try read("trips.txt", ["trip_id", "service_id"], optional: ["trip_headsign"])
         where services[row[1]] != nil {
             tripServices[row[0]] = row[1]
-            let headsign = row[2].trimmingCharacters(in: .whitespaces)
-            if !headsign.isEmpty { tripHeadsigns[row[0]] = headsign }
+            if !row[2].isEmpty { tripHeadsigns[row[0]] = row[2] }
         }
         var stopsByTrip: [String: [Stop]] = [:]
         for row in try read("stop_times.txt", ["trip_id", "stop_id", "stop_sequence", "departure_time"],
@@ -134,9 +136,12 @@ public struct TrainSchedule: Sendable {
         var index: [Route: [String: [Int: String?]]] = [:]
         for (trip, stops) in stopsByTrip {
             guard let service = tripServices[trip] else { continue }
-            let headsign = tripHeadsigns[trip]
+            let reversed = stops.sorted(by: { $0.sequence > $1.sequence })
+            let headsign = Self.directionalHeadsign(
+                tripHeadsigns[trip], origin: reversed.last?.station, terminal: reversed.first?.station
+            )
             var downstream: Set<StationCode> = []
-            for stop in stops.sorted(by: { $0.sequence > $1.sequence }) {
+            for stop in reversed {
                 if let time = stop.departure {
                     for destination in downstream where destination != stop.station {
                         let route = Route(from: stop.station, to: destination)
@@ -156,6 +161,72 @@ public struct TrainSchedule: Sendable {
             },
             services: services
         )
+    }
+
+    /// A trip's direction-specific headsign from its raw `trip_headsign` and the stations of its
+    /// first (`origin`) and last (`terminal`) stops:
+    ///
+    /// - A route-style value "A - B" (hyphen, en or em dash between spaces), optionally followed
+    ///   by a "via X" qualifier, names both endpoints, so it is resolved to the endpoint this trip
+    ///   ends at: the one matching `terminal`, else (no terminal) the one opposite `origin`. The
+    ///   qualifier is kept after it ("Journal Square via Hoboken") unless it names that endpoint.
+    ///   A trip ending at neither endpoint (a short run) is named for its `terminal`.
+    /// - Any other non-empty value is already a destination and is kept, trimmed.
+    /// - Empty or absent: the `terminal` station's name, else nil.
+    /// - Unresolvable route-style values (not exactly two sides, endpoints that aren't stations,
+    ///   or no stop to match) fall back to the `terminal` name, else the trimmed raw value.
+    ///
+    /// Endpoints resolve to their catalog names, as on realtime cards. `direction_id` is not
+    /// used: what 0 and 1 mean is up to each feed, while the stop sequence is unambiguous.
+    static func directionalHeadsign(_ raw: String?, origin: StationCode?, terminal: StationCode?) -> String? {
+        let trimmed = raw?.trimmingCharacters(in: .whitespaces) ?? ""
+        let terminalName = terminal.map { StationCatalog.station($0).name }
+        guard !trimmed.isEmpty else { return terminalName }
+
+        var base = Substring(trimmed)
+        var qualifier: Substring?
+        if let via = trimmed.range(of: " via ", options: .caseInsensitive) {
+            base = trimmed[..<via.lowerBound]
+            qualifier = trimmed[via.lowerBound...].dropFirst()
+        }
+        guard let sides = Self.routeSides(base) else { return trimmed }
+        guard sides.count == 2, !sides.contains(where: \.isEmpty) else { return terminalName ?? trimmed }
+        let first = Self.stationCode(named: sides[0])
+        let second = Self.stationCode(named: sides[1])
+        guard first != nil || second != nil else { return terminalName ?? trimmed }
+
+        let end: StationCode
+        if let terminal {
+            guard terminal == first || terminal == second else { return terminalName }
+            end = terminal
+        } else if let origin, origin == first, let second {
+            end = second
+        } else if let origin, origin == second, let first {
+            end = first
+        } else {
+            return trimmed
+        }
+        let name = StationCatalog.station(end).name
+        guard let qualifier, Self.stationCode(named: qualifier.dropFirst(4)) != end else { return name }
+        return "\(name) \(qualifier)"
+    }
+
+    /// "Newark - World Trade Center" → ["Newark", "World Trade Center"], split at the first of a
+    /// spaced hyphen, en dash or em dash that occurs; nil when there is none (not route-style).
+    private static func routeSides(_ text: Substring) -> [Substring]? {
+        for separator in [" - ", " – ", " — "] {
+            let parts = text.components(separatedBy: separator)
+            if parts.count > 1 { return parts.map { Substring($0.trimmingCharacters(in: .whitespaces)) } }
+        }
+        return nil
+    }
+
+    /// A station by catalog name, short name or code, ignoring case.
+    private static func stationCode(named text: Substring) -> StationCode? {
+        let key = text.trimmingCharacters(in: .whitespaces).lowercased()
+        return StationCatalog.all.first {
+            $0.name.lowercased() == key || $0.shortName.lowercased() == key || $0.code.rawValue.lowercased() == key
+        }?.code
     }
 
     /// The headsign kept when trips share a departure (same route and second, on one service

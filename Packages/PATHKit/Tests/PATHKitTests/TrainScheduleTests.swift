@@ -26,35 +26,77 @@ struct TrainScheduleTests {
             == Self.instant("2026-11-01T06:20:00Z"))
     }
 
-    @Test func keepsTripHeadsignsForIntermediateDestinations() throws {
+    @Test func resolvesRouteStyleHeadsignsToEachDirectionsTerminal() throws {
         let schedule = try TrainSchedule(files: Self.headsignFiles)
-        let after = Self.instant("2026-12-02T14:00:00Z")
-        let toTwentyThird = Trip.route(from: .groveStreet, to: .twentyThirdStreet)
-        let departures = schedule.departures(for: toTwentyThird, after: after, limit: 4)
-        #expect(departures == [
-            // 09:10 — a 33rd St train stopping at 23rd St keeps its own headsign.
-            ScheduledDeparture(date: Self.instant("2026-12-02T14:10:00Z"), headsign: "33rd Street"),
-            // 09:20 — two trips at the same second: the smallest headsign wins, whatever the order.
-            ScheduledDeparture(date: Self.instant("2026-12-02T14:20:00Z"), headsign: "33rd Street"),
-            // 09:30 — an empty and a named trip together: the named one wins.
-            ScheduledDeparture(date: Self.instant("2026-12-02T14:30:00Z"), headsign: "Journal Square via Hoboken"),
-            // 09:40 — trip_headsign is blank: no headsign, so cards fall back to the destination.
-            ScheduledDeparture(date: Self.instant("2026-12-02T14:40:00Z"), headsign: nil),
-        ])
-        // 09:50 — same instant on two services running that day: still the smallest headsign.
-        #expect(schedule.departures(for: toTwentyThird, after: Self.instant("2026-12-02T14:45:00Z"), limit: 1)
-            == [ScheduledDeparture(date: Self.instant("2026-12-02T14:50:00Z"), headsign: "33rd Street")])
-        // The terminal pair has the same headsign as the intermediate one.
-        #expect(schedule.departures(for: .groveTo33rd, after: after, limit: 1).first?.headsign == "33rd Street")
-        let train = TrainArrival.scheduled(trip: toTwentyThird, departure: departures[0])
-        #expect(train.displayHeadsign == "33rd Street")
-        #expect(TrainArrival.scheduled(trip: toTwentyThird, departure: departures[3]).displayHeadsign == "23rd Street")
+        func first(_ from: StationCode, _ to: StationCode, after time: String) -> ScheduledDeparture? {
+            schedule.departures(for: .route(from: from, to: to), after: Self.instant(time), limit: 1).first
+        }
+        // 09:00 EST = 14:00Z. Same raw "Newark - World Trade Center", opposite directions.
+        #expect(first(.groveStreet, .worldTradeCenter, after: "2026-12-02T14:00:00Z")
+            == ScheduledDeparture(date: Self.instant("2026-12-02T14:15:00Z"), headsign: "World Trade Center"))
+        #expect(first(.groveStreet, .newark, after: "2026-12-02T14:00:00Z")
+            == ScheduledDeparture(date: Self.instant("2026-12-02T14:08:00Z"), headsign: "Newark"))
+        // "Journal Square - 33rd Street": an intermediate stop names the direction's terminal.
+        #expect(first(.groveStreet, .twentyThirdStreet, after: "2026-12-02T14:00:00Z")?.headsign == "33rd Street")
+        #expect(first(.twentyThirdStreet, .groveStreet, after: "2026-12-02T14:00:00Z")?.headsign == "Journal Square")
+        // "… via Hoboken" keeps its qualifier after the terminal, both ways.
+        #expect(first(.groveStreet, .twentyThirdStreet, after: "2026-12-02T14:30:00Z")
+            == ScheduledDeparture(date: Self.instant("2026-12-02T14:35:00Z"), headsign: "33rd Street via Hoboken"))
+        #expect(first(.twentyThirdStreet, .groveStreet, after: "2026-12-02T14:30:00Z")?.headsign == "Journal Square via Hoboken")
+        #expect(first(.twentyThirdStreet, .hoboken, after: "2026-12-02T14:30:00Z")?.headsign == "Journal Square via Hoboken")
+        // A short run ending at neither endpoint is named for where it ends.
+        #expect(first(.groveStreet, .journalSquare, after: "2026-12-02T15:00:00Z")
+            == ScheduledDeparture(date: Self.instant("2026-12-02T15:08:00Z"), headsign: "Journal Square"))
+        // A blank trip_headsign falls back to the terminal stop.
+        #expect(first(.groveStreet, .twentyThirdStreet, after: "2026-12-02T15:20:00Z")
+            == ScheduledDeparture(date: Self.instant("2026-12-02T15:30:00Z"), headsign: "23rd Street"))
+        // Trips at the same second (one service, then two services that day): smallest wins.
+        #expect(first(.groveStreet, .twentyThirdStreet, after: "2026-12-02T15:50:00Z")
+            == ScheduledDeparture(date: Self.instant("2026-12-02T16:00:00Z"), headsign: "33rd Street"))
+        #expect(first(.groveStreet, .twentyThirdStreet, after: "2026-12-02T16:20:00Z")
+            == ScheduledDeparture(date: Self.instant("2026-12-02T16:30:00Z"), headsign: "33rd Street"))
+
+        // Cards show the terminal; the via qualifier stays in the full headsign.
+        let via = try #require(first(.groveStreet, .twentyThirdStreet, after: "2026-12-02T14:30:00Z"))
+        let train = TrainArrival.scheduled(trip: .route(from: .groveStreet, to: .twentyThirdStreet), departure: via)
+        #expect(train.displayHeadsign == "33rd Street" && train.headsign == "33rd Street via Hoboken")
     }
 
-    @Test func missingHeadsignColumnMeansNoHeadsign() throws {
+    @Test(arguments: [
+        // raw, origin, terminal, expected
+        ("Newark - World Trade Center", StationCode?.some(.newark), StationCode?.some(.worldTradeCenter), "World Trade Center"),
+        ("Newark - World Trade Center", .worldTradeCenter, .newark, "Newark"),
+        ("  Hoboken – 33rd Street ", .thirtyThirdStreet, .hoboken, "Hoboken"),             // en dash, padding
+        ("Journal Square - 33rd Street via Hoboken", .journalSquare, .thirtyThirdStreet, "33rd Street via Hoboken"),
+        ("Journal Square - 33rd Street via Hoboken", .thirtyThirdStreet, .journalSquare, "Journal Square via Hoboken"),
+        ("Journal Square - 33rd Street VIA Hoboken", nil, .journalSquare, "Journal Square VIA Hoboken"),
+        ("Hoboken - 33rd Street via Hoboken", .thirtyThirdStreet, .hoboken, "Hoboken"),     // via its own terminal
+        ("Newark - World Trade Center", .newark, nil, "World Trade Center"),                 // no terminal: opposite origin
+        ("Newark - World Trade Center", .worldTradeCenter, nil, "Newark"),
+        ("Newark - World Trade Center", .groveStreet, .journalSquare, "Journal Square"),     // short run
+        ("33rd Street", .groveStreet, .twentyThirdStreet, "33rd Street"),                    // already a destination
+        ("Journal Square via Hoboken", .thirtyThirdStreet, .journalSquare, "Journal Square via Hoboken"),
+        ("Exchange Place", .groveStreet, nil, "Exchange Place"),
+        ("Uptown - Downtown", .groveStreet, .worldTradeCenter, "World Trade Center"),        // unknown endpoints
+        ("Uptown - Downtown", nil, nil, "Uptown - Downtown"),
+        ("Newark - World Trade Center", nil, nil, "Newark - World Trade Center"),            // nothing to resolve with
+        ("A - B - C", .groveStreet, .worldTradeCenter, "World Trade Center"),                // not a pair: terminal
+        ("A - B - C", .groveStreet, nil, "A - B - C"),
+        ("   ", .groveStreet, .twentyThirdStreet, "23rd Street"),                            // blank: terminal
+    ])
+    func directionalHeadsignRule(raw: String, origin: StationCode?, terminal: StationCode?, expected: String) {
+        #expect(TrainSchedule.directionalHeadsign(raw, origin: origin, terminal: terminal) == expected)
+    }
+
+    @Test func directionalHeadsignWithoutAnythingIsNil() {
+        #expect(TrainSchedule.directionalHeadsign(nil, origin: .groveStreet, terminal: nil) == nil)
+        #expect(TrainSchedule.directionalHeadsign("", origin: nil, terminal: nil) == nil)
+    }
+
+    @Test func missingHeadsignColumnFallsBackToTheTerminalStop() throws {
         let schedule = try TrainSchedule(files: Self.files)
         let departures = schedule.departures(for: .groveToWTC, after: Self.instant("2026-11-27T18:55:00Z"), limit: 2)
-        #expect(departures.count == 2 && departures.allSatisfy { $0.headsign == nil })
+        #expect(departures.count == 2 && departures.allSatisfy { $0.headsign == "World Trade Center" })
     }
 
     @Test(arguments: [
@@ -116,49 +158,83 @@ struct TrainScheduleTests {
         """,
     ].mapValues { Data($0.utf8) }
 
-    /// Wednesday 2026-12-02 (EST): Grove St → 23rd St → 33rd St trips with assorted headsigns.
+    /// Wednesday 2026-12-02 (EST), shaped like the Port Authority feed: numeric stop IDs with
+    /// quoted names and padded coordinates, route-style quoted `trip_headsign`s whose
+    /// `direction_id` 0 runs first → second endpoint and 1 runs second → first.
     static let headsignFiles = [
         "stops.txt": """
-        stop_id,stop_name
-        place_GRV,Grove Street
-        place_23S,23rd Street
-        place_33S,33rd Street
+        stop_id,stop_code,stop_name,stop_desc,stop_lat,stop_lon,zone_id,stop_url,location_type,parent_station
+        781720,,"Newark",,  40.734540, -74.163750,,,,
+        781726,,"Journal Square",,  40.733010, -74.062890,,,,
+        781728,,"Grove Street",,  40.719660, -74.042450,,,,
+        781730,,"Hoboken",,  40.735730, -74.029310,,,,
+        781741,,"World Trade Center",,  40.712710, -74.011930,,,,
+        781738,,"23rd Street",,  40.742910, -73.992660,,,,
+        781740,,"33rd Street",,  40.748850, -73.988200,,,,
         """,
         "calendar.txt": """
         service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
-        weekday,1,1,1,1,1,0,0,20261201,20261231
-        extra,0,0,1,0,0,0,0,20261201,20261231
+        26D-AllLines-Weekday-09,1,1,1,1,1,0,0,20261201,20261231
+        26D-Extra-Wednesday,0,0,1,0,0,0,0,20261201,20261231
         """,
         "trips.txt": """
-        trip_id,route_id,service_id,trip_headsign
-        a,r,weekday,33rd Street
-        b1,r,weekday,Journal Square via Hoboken
-        b2,r,weekday,33rd Street
-        c1,r,weekday,
-        c2,r,weekday,Journal Square via Hoboken
-        d,r,weekday,"  "
-        e1,r,weekday,Journal Square via Hoboken
-        e2,r,extra,33rd Street
+        route_id,service_id,trip_id,trip_headsign,direction_id,block_id,shape_id
+        RED,26D-AllLines-Weekday-09,red0,"Newark - World Trade Center",0,1,
+        RED,26D-AllLines-Weekday-09,red1,"Newark - World Trade Center",1,1,
+        RED,26D-AllLines-Weekday-09,redShort,"Newark - World Trade Center",1,1,
+        YEL,26D-AllLines-Weekday-09,yel0,"Journal Square - 33rd Street",0,2,
+        YEL,26D-AllLines-Weekday-09,yel1,"Journal Square - 33rd Street",1,2,
+        ATW,26D-AllLines-Weekday-09,atw0,"Journal Square - 33rd Street via Hoboken",0,3,
+        ATW,26D-AllLines-Weekday-09,atw1,"Journal Square - 33rd Street via Hoboken",1,3,
+        YEL,26D-AllLines-Weekday-09,blank,"",0,4,
+        YEL,26D-AllLines-Weekday-09,tieYel,"Journal Square - 33rd Street",0,5,
+        ATW,26D-AllLines-Weekday-09,tieAtw,"Journal Square - 33rd Street via Hoboken",0,6,
+        ATW,26D-Extra-Wednesday,crossAtw,"Journal Square - 33rd Street via Hoboken",0,7,
+        YEL,26D-AllLines-Weekday-09,crossYel,"Journal Square - 33rd Street",0,8,
         """,
         "stop_times.txt": """
-        trip_id,stop_id,stop_sequence,departure_time
-        a,place_GRV,1,09:10:00
-        a,place_23S,2,09:25:00
-        a,place_33S,3,09:28:00
-        b1,place_GRV,1,09:20:00
-        b1,place_23S,2,09:35:00
-        b2,place_GRV,1,09:20:00
-        b2,place_23S,2,09:35:00
-        c1,place_GRV,1,09:30:00
-        c1,place_23S,2,09:45:00
-        c2,place_GRV,1,09:30:00
-        c2,place_23S,2,09:45:00
-        d,place_GRV,1,09:40:00
-        d,place_23S,2,09:55:00
-        e1,place_GRV,1,09:50:00
-        e1,place_23S,2,10:05:00
-        e2,place_GRV,1,09:50:00
-        e2,place_23S,2,10:05:00
+        trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type
+        red0,09:00:00,09:00:00,781720,1,0,0
+        red0,09:14:42,09:15:00,781728,2,0,0
+        red0,09:25:00,09:25:00,781741,3,0,0
+        red1,09:00:00,09:00:00,781741,1,0,0
+        red1,09:07:42,09:08:00,781728,2,0,0
+        red1,09:25:00,09:25:00,781720,3,0,0
+        redShort,10:00:00,10:00:00,781741,1,0,0
+        redShort,10:08:00,10:08:00,781728,2,0,0
+        redShort,10:15:00,10:15:00,781726,3,0,0
+        yel0,09:00:00,09:00:00,781726,1,0,0
+        yel0,09:05:00,09:05:00,781728,2,0,0
+        yel0,09:20:00,09:20:00,781738,3,0,0
+        yel0,09:23:00,09:23:00,781740,4,0,0
+        yel1,09:00:00,09:00:00,781740,1,0,0
+        yel1,09:03:00,09:03:00,781738,2,0,0
+        yel1,09:20:00,09:20:00,781728,3,0,0
+        yel1,09:25:00,09:25:00,781726,4,0,0
+        atw0,09:30:00,09:30:00,781726,1,0,0
+        atw0,09:35:00,09:35:00,781728,2,0,0
+        atw0,09:42:00,09:42:00,781730,3,0,0
+        atw0,09:55:00,09:55:00,781738,4,0,0
+        atw0,09:58:00,09:58:00,781740,5,0,0
+        atw1,09:30:00,09:30:00,781740,1,0,0
+        atw1,09:33:00,09:33:00,781738,2,0,0
+        atw1,09:45:00,09:45:00,781730,3,0,0
+        atw1,09:55:00,09:55:00,781728,4,0,0
+        atw1,10:00:00,10:00:00,781726,5,0,0
+        blank,10:30:00,10:30:00,781728,1,0,0
+        blank,10:45:00,10:45:00,781738,2,0,0
+        tieAtw,11:00:00,11:00:00,781728,1,0,0
+        tieAtw,11:25:00,11:25:00,781738,2,0,0
+        tieAtw,11:28:00,11:28:00,781740,3,0,0
+        tieYel,11:00:00,11:00:00,781728,1,0,0
+        tieYel,11:15:00,11:15:00,781738,2,0,0
+        tieYel,11:18:00,11:18:00,781740,3,0,0
+        crossAtw,11:30:00,11:30:00,781728,1,0,0
+        crossAtw,11:55:00,11:55:00,781738,2,0,0
+        crossAtw,11:58:00,11:58:00,781740,3,0,0
+        crossYel,11:30:00,11:30:00,781728,1,0,0
+        crossYel,11:45:00,11:45:00,781738,2,0,0
+        crossYel,11:48:00,11:48:00,781740,3,0,0
         """,
     ].mapValues { Data($0.utf8) }
 }
