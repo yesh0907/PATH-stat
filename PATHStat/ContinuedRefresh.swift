@@ -44,11 +44,11 @@ enum ContinuedRefresh {
         guard BackgroundRefresh.isEnabled, !registrationAttempted else { return }
         guard #available(iOS 26.0, *) else { return }
         registrationAttempted = true
-        let ok = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+        let ok = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { @Sendable task in
             nonisolated(unsafe) let task = task
             if #available(iOS 26.0, *), let continued = task as? BGContinuedProcessingTask {
                 continued.expirationHandler = {
-                    Task { @MainActor in expire(continued) }
+                    Task { @MainActor in expireCurrent() }
                 }
             }
             Task { @MainActor in
@@ -108,8 +108,8 @@ enum ContinuedRefresh {
     }
 
     @available(iOS 26.0, *)
-    private static func expire(_ task: BGContinuedProcessingTask) {
-        guard let current = run as? Run, current.task === task else { return }
+    private static func expireCurrent() {
+        guard let current = run as? Run else { return }
         run = nil
         current.finish(success: false)
         logger.info("Continued refresh expired; falling back to background refresh")
