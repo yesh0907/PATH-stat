@@ -15,8 +15,10 @@ enum TrainActivities {
     /// foreground refresh cadence).
     nonisolated static let cacheFreshness: TimeInterval = 20
 
-    /// Called after an activity starts (live app only: schedules a background refresh).
-    static var didStart: (@MainActor () -> Void)?
+    /// Called after an activity starts (live app only: schedules background and continued refreshes).
+    static var didStart: (@MainActor () async -> Void)?
+    /// Called after activities end (stopped, replaced, or past `endsAt`): cancels continued refresh.
+    static var didEnd: (@MainActor () -> Void)?
 
     nonisolated private static let logger = Logger(subsystem: "com.yesh0907.PATHStat", category: "liveactivity")
 
@@ -56,7 +58,7 @@ enum TrainActivities {
                 pushType: nil
             )
             logger.info("Started Live Activity \(activity.id, privacy: .public) (\(state.trains.count) trains, \(state.status.rawValue, privacy: .public))")
-            didStart?()
+            await didStart?()
             return activity
         } catch {
             logger.error("Live Activity start failed: \(String(describing: error), privacy: .public)")
@@ -80,6 +82,7 @@ enum TrainActivities {
                     dismissalPolicy: .after(now.addingTimeInterval(TrainActivityPlanner.dismissAfterEnd))
                 )
                 logger.info("Ended Live Activity \(activity.id, privacy: .public) at its end time")
+                await MainActor.run { didEnd?() }
             } else if state != old {
                 await activity.update(ActivityContent(state: state, staleDate: state.staleAt, relevanceScore: 100))
                 logger.info("Updated Live Activity \(activity.id, privacy: .public) (\(state.trains.count) trains, \(state.status.rawValue, privacy: .public))")
@@ -104,5 +107,6 @@ enum TrainActivities {
             await activity.end(nil, dismissalPolicy: .immediate)
             logger.info("Ended Live Activity \(activity.id, privacy: .public)")
         }
+        await MainActor.run { didEnd?() }
     }
 }

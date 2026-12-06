@@ -4,6 +4,18 @@ import SwiftUI
 struct PATHStatApp: App {
     @State private var launchMode = LaunchMode.fromLaunchArguments()
 
+    init() {
+        // Installed here (not in AppEnvironment.launch) so Live Activity intents that start the
+        // app process without building the main scene still schedule refreshes.
+        guard BackgroundRefresh.isEnabled else { return }
+        TrainActivities.didStart = {
+            BackgroundRefresh.schedule()
+            Task { await ContinuedRefresh.start() }
+        }
+        TrainActivities.didEnd = { ContinuedRefresh.stop() }
+        ContinuedRefresh.register()
+    }
+
     var body: some Scene {
         WindowGroup {
             switch launchMode {

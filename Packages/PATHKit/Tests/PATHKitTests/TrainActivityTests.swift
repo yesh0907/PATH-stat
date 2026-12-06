@@ -163,6 +163,14 @@ struct TrainActivityPlannerTests {
         #expect(TrainActivityPlanner.nextBackgroundRefresh(for: state(nil), now: now) == now.addingTimeInterval(60))
     }
 
+    @Test func continuedRefreshCyclesCoverTheRemainingTime() {
+        #expect(TrainActivityPlanner.continuedRefreshCycles(remaining: TrainActivityPlanner.defaultDuration) == 120)
+        #expect(TrainActivityPlanner.continuedRefreshCycles(remaining: 31) == 2)
+        #expect(TrainActivityPlanner.continuedRefreshCycles(remaining: 30) == 1)
+        #expect(TrainActivityPlanner.continuedRefreshCycles(remaining: 0) == 1)
+        #expect(TrainActivityPlanner.continuedRefreshCycles(remaining: -5) == 1)
+    }
+
     @Test func stateRoundTripsThroughCodable() throws {
         let result = state(snapshot(offsets: [120, 300]))
         let decoded = try JSONDecoder().decode(TrainActivityState.self, from: JSONEncoder().encode(result))
@@ -283,4 +291,5 @@ struct TrainActivityScheduledTests {
         )
         #expect(without.trains.count == 1)
     }
+
 }

@@ -125,4 +125,14 @@ public enum TrainActivityPlanner {
         guard state.status != .ended else { return nil }
         return max(now.addingTimeInterval(60), min(state.staleAt, state.endsAt))
     }
+
+    /// Cadence of the user-initiated continued-processing refresh loop (app target).
+    public static let continuedRefreshInterval: TimeInterval = 30
+
+    /// Number of refresh cycles needed to cover `remaining` seconds (at least 1), for honest
+    /// progress reporting: `completed / total`, where total is fixed when the task starts.
+    public static func continuedRefreshCycles(remaining: TimeInterval, interval: TimeInterval = continuedRefreshInterval) -> Int {
+        guard remaining > 0, interval > 0 else { return 1 }
+        return max(1, Int((remaining / interval).rounded(.up)))
+    }
 }

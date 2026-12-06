@@ -160,6 +160,14 @@ train, or uses the next two scheduled departures when realtime has none, so trac
 missing realtime feed; the views mark them "Scheduled"/"Then scheduled" with a clock. Widgets still
 use only realtime data.
 
+Live Activity freshness: starting an activity (`TrainActivities.didStart`, installed in `PATHStatApp.init`
+with `didEnd`, live mode only) schedules the `BGAppRefreshTask` fallback and, on iOS 26+, submits a
+user-initiated `BGContinuedProcessingTask` (`PATHStat/ContinuedRefresh.swift`, static id
+`com.yesh0907.PATHStat.liveActivityRefresh`, registered once, no new `UIBackgroundModes` entry). It
+calls `TrainActivities.refresh()` every 30 s (`TrainActivityPlanner.continuedRefreshInterval`) with progress
+= cycles done / total until the activity ends; `didEnd` cancels it. Expiry/cancel or a failed submit never
+ends the activity; it falls back to `BackgroundRefresh`. Real execution is manual-check only.
+
 ```sh
 # Export UI-test screenshots (each test attaches one, named after the test)
 xcodebuild test ... -resultBundlePath /tmp/pathstat/Tests.xcresult

@@ -5,6 +5,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.yesh0907.PATHStat.refresh</string>
+		<string>com.yesh0907.PATHStat.liveActivityRefresh</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>

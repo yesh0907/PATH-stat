@@ -231,7 +231,6 @@ struct AppEnvironment {
         // copy them over once from the pre-widget standard defaults.
         let store = TripStore.shared
         store.migrateIfNeeded(from: TripStore())
-        TrainActivities.didStart = BackgroundRefresh.schedule
         let feedback = FeedbackCenter.live()
         BackgroundRefresh.feedback = feedback
         return AppEnvironment(
