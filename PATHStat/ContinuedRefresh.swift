@@ -124,15 +124,24 @@ enum ContinuedRefresh {
         current.task.progress.totalUnitCount = Int64(total)
         current.task.progress.completedUnitCount = 0
         var completed = 0
-        while !Task.isCancelled, TrainActivities.current != nil {
+        while !Task.isCancelled {
+            guard TrainActivities.current != nil else { break }
+            if let endsAt = TrainActivities.current?.content.state.endsAt, Date.now >= endsAt {
+                await TrainActivities.endExpired()
+                break
+            }
             await TrainActivities.refresh()
             completed += 1
             current.task.progress.completedUnitCount = Int64(min(completed, total))
             guard let activity = TrainActivities.current else { break }
             let state = activity.content.state
             current.task.updateTitle("PATH train updates", subtitle: "\(activity.attributes.trip.title) · refreshing every \(Int(interval)) s")
-            if Date.now >= state.endsAt { break }
-            do { try await Task.sleep(for: .seconds(interval)) } catch { break }
+            let remaining = state.endsAt.timeIntervalSinceNow
+            if remaining <= 0 {
+                await TrainActivities.endExpired()
+                break
+            }
+            do { try await Task.sleep(for: .seconds(min(interval, remaining))) } catch { break }
         }
         guard run === current else { return }
         run = nil

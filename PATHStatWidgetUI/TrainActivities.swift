@@ -77,17 +77,35 @@ enum TrainActivities {
                 now: now, endsAt: old.endsAt
             )
             if now >= old.endsAt {
-                await activity.end(
-                    ActivityContent(state: state, staleDate: nil),
-                    dismissalPolicy: .after(now.addingTimeInterval(TrainActivityPlanner.dismissAfterEnd))
-                )
-                logger.info("Ended Live Activity \(activity.id, privacy: .public) at its end time")
-                await MainActor.run { didEnd?() }
+                await end(activity, state: state, now: now)
             } else if state != old {
                 await activity.update(ActivityContent(state: state, staleDate: state.staleAt, relevanceScore: 100))
                 logger.info("Updated Live Activity \(activity.id, privacy: .public) (\(state.trains.count) trains, \(state.status.rawValue, privacy: .public))")
             }
         }
+    }
+
+    /// Ends activities past `endsAt` without fetching new data or touching unexpired activities.
+    nonisolated static func endExpired(now: Date = .now) async {
+        for activity in running where now >= activity.content.state.endsAt {
+            let old = activity.content.state
+            let state = TrainActivityPlanner.state(
+                trip: activity.attributes.trip, snapshot: nil, fetchFailed: false,
+                now: now, endsAt: old.endsAt
+            )
+            await end(activity, state: state, now: now)
+        }
+    }
+
+    nonisolated private static func end(
+        _ activity: Activity<TrainActivityAttributes>, state: TrainActivityState, now: Date
+    ) async {
+        await activity.end(
+            ActivityContent(state: state, staleDate: nil),
+            dismissalPolicy: .after(now.addingTimeInterval(TrainActivityPlanner.dismissAfterEnd))
+        )
+        logger.info("Ended Live Activity \(activity.id, privacy: .public) at its end time")
+        await MainActor.run { didEnd?() }
     }
 
     /// Fetches (or reuses a very recent cached snapshot) and updates running activities.
