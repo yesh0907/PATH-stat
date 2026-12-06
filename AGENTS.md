@@ -165,8 +165,10 @@ with `didEnd`, live mode only) schedules the `BGAppRefreshTask` fallback and, on
 user-initiated `BGContinuedProcessingTask` (`PATHStat/ContinuedRefresh.swift`, static id
 `com.yesh0907.PATHStat.liveActivityRefresh`, registered once, no new `UIBackgroundModes` entry). It
 calls `TrainActivities.refresh()` every 30 s (`TrainActivityPlanner.continuedRefreshInterval`) with progress
-= cycles done / total until the activity ends; `didEnd` cancels it. Expiry/cancel or a failed submit never
-ends the activity; it falls back to `BackgroundRefresh`. Real execution is manual-check only.
+= cycles done / total until the activity ends; `didEnd` cancels it. Start intents declare dynamic foreground
+support on iOS 26+ and try `continueInForeground(alwaysConfirm: false)` so Shortcut/Siri starts can submit the
+task when the system permits; locked or rejected starts still use the fallback. Expiry/cancel or a failed submit
+never ends the activity; it falls back to `BackgroundRefresh`. Real execution is manual-check only.
 
 ```sh
 # Export UI-test screenshots (each test attaches one, named after the test)
