@@ -22,6 +22,9 @@ struct StartTrainActivityIntent: LiveActivityIntent {
     static var description: IntentDescription {
         "Shows the next PATH trains for a trip on the Lock Screen and in the Dynamic Island."
     }
+    /// The continued-processing refresh can only be submitted by a foreground app.
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
 
     @Parameter(title: "Trip")
     var trip: TripEntity
@@ -34,7 +37,7 @@ struct StartTrainActivityIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await startTrainActivity(trip: trip.trip)
+        try await startTrainActivity(trip: trip.trip, intent: self)
     }
 }
 
@@ -46,12 +49,14 @@ struct StartHomeTo33rdIntent: LiveActivityIntent {
     static var description: IntentDescription {
         "Shows the next PATH trains from Grove St to 33rd St on the Lock Screen."
     }
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
 
     init() {}
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await startTrainActivity(trip: .groveTo33rd)
+        try await startTrainActivity(trip: .groveTo33rd, intent: self)
     }
 }
 
@@ -61,21 +66,31 @@ struct StartSmartTrainActivityIntent: LiveActivityIntent {
     static var description: IntentDescription {
         "Shows the next PATH trains for your trip on the Lock Screen and in the Dynamic Island."
     }
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
 
     init() {}
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await startTrainActivity(trip: TripPlanner.widgetSmartTrip(
-            nearest: TripStore.shared.lastNearestStation,
-            favorites: TripStore.shared.favoriteStations
-        ))
+        try await startTrainActivity(
+            trip: TripPlanner.widgetSmartTrip(
+                nearest: TripStore.shared.lastNearestStation,
+                favorites: TripStore.shared.favoriteStations
+            ),
+            intent: self
+        )
     }
 }
 
 @MainActor
-private func startTrainActivity(trip: Trip) async throws -> some IntentResult & ProvidesDialog {
+private func startTrainActivity<Intent: AppIntent>(trip: Trip, intent: Intent) async throws -> some IntentResult & ProvidesDialog {
     guard TrainActivities.areActivitiesEnabled else { throw TrainActivityIntentError.activitiesDisabled }
+    if #available(iOS 26.0, *),
+       intent.systemContext.currentMode == .background,
+       intent.systemContext.currentMode.canContinueInForeground {
+        try? await intent.continueInForeground(alwaysConfirm: false)
+    }
     let result = await SnapshotCache.shared.loadOrFetch(maxAge: TrainActivities.cacheFreshness) {
         try await PATHClient().fetchSnapshot()
     }
