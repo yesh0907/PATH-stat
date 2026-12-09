@@ -70,7 +70,8 @@ public struct PATHClient: Sendable {
 
     // MARK: Realtime feed parsing
 
-    /// A message's fields, read leniently: any field of the wrong JSON type is `nil`.
+    /// A message's fields, validated leniently: missing or null optional fields are `nil`,
+    /// while a present field of the wrong JSON type marks the whole message malformed.
     private struct MessageFields {
         let target: String?
         let secondsToArrival: String?
@@ -78,21 +79,36 @@ public struct PATHClient: Sendable {
         let lineColor: String?
         let headSign: String?
         let lastUpdated: String?
+        let isMalformed: Bool
 
         init(_ json: [String: Any]) {
-            target = json["target"] as? String
+            var wrongType = false
+            func string(_ key: String) -> String? {
+                guard let raw = json[key], !(raw is NSNull) else { return nil }
+                if let value = raw as? String { return value }
+                wrongType = true
+                return nil
+            }
+
+            target = string("target")
             // The feed sends seconds as a string; tolerate a bare number too.
-            if let text = json["secondsToArrival"] as? String {
-                secondsToArrival = text
-            } else if let number = json["secondsToArrival"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
-                secondsToArrival = number.stringValue
+            if let raw = json["secondsToArrival"], !(raw is NSNull) {
+                if let text = raw as? String {
+                    secondsToArrival = text
+                } else if let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+                    secondsToArrival = number.stringValue
+                } else {
+                    secondsToArrival = nil
+                    wrongType = true
+                }
             } else {
                 secondsToArrival = nil
             }
-            arrivalTimeMessage = json["arrivalTimeMessage"] as? String
-            lineColor = json["lineColor"] as? String
-            headSign = json["headSign"] as? String
-            lastUpdated = json["lastUpdated"] as? String
+            arrivalTimeMessage = string("arrivalTimeMessage")
+            lineColor = string("lineColor")
+            headSign = string("headSign")
+            lastUpdated = string("lastUpdated")
+            isMalformed = wrongType
         }
     }
 
@@ -129,7 +145,8 @@ public struct PATHClient: Sendable {
     }
 
     private static func makeArrival(_ m: MessageFields, station: StationCode, direction: Direction) -> TrainArrival? {
-        guard let secondsText = m.secondsToArrival?.trimmingCharacters(in: .whitespaces),
+        guard !m.isMalformed,
+              let secondsText = m.secondsToArrival?.trimmingCharacters(in: .whitespaces),
               let seconds = Double(secondsText), seconds.isFinite,
               let updatedText = m.lastUpdated,
               let lastUpdated = PATHDateParser.parse(updatedText) else { return nil }

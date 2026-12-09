@@ -48,6 +48,36 @@ struct MalformedFeedTests {
         #expect(try trainCount(parse(data)) == 1)
     }
 
+    @Test func wrongTypedScalarFieldsSkipMessages() throws {
+        var wrongTarget = message()
+        wrongTarget["target"] = 33
+        var wrongArrivalText = message()
+        wrongArrivalText["arrivalTimeMessage"] = 2
+        var wrongColor = message()
+        wrongColor["lineColor"] = 0xFF9900
+        var wrongHeadSign = message()
+        wrongHeadSign["headSign"] = false
+        var wrongUpdated = message()
+        wrongUpdated["lastUpdated"] = 1_764_151_200
+
+        let data = feed([station(destinations: [[
+            "label": "ToNY",
+            "messages": [wrongTarget, wrongArrivalText, wrongColor, wrongHeadSign, wrongUpdated, message()],
+        ]])])
+        #expect(try trainCount(parse(data)) == 1)
+    }
+
+    @Test func nullOptionalFieldsAreAccepted() throws {
+        var sparse = message()
+        sparse["target"] = NSNull()
+        sparse["arrivalTimeMessage"] = NSNull()
+        sparse["lineColor"] = NSNull()
+        sparse["headSign"] = NSNull()
+
+        let data = feed([station(destinations: [["label": "ToNY", "messages": [sparse]]])])
+        #expect(try trainCount(parse(data)) == 1)
+    }
+
     @Test func messagesObjectSkipsOnlyThatDestination() throws {
         let data = feed([station(destinations: [
             ["label": "ToNJ", "messages": ["oops": 1]],
