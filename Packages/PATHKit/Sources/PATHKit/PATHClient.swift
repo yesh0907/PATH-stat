@@ -70,48 +70,69 @@ public struct PATHClient: Sendable {
 
     // MARK: Realtime feed parsing
 
-    private struct FeedDTO: Decodable {
-        let results: [ResultDTO]?
-    }
-    private struct ResultDTO: Decodable {
-        let consideredStation: String?
-        let destinations: [DestinationDTO]?
-    }
-    private struct DestinationDTO: Decodable {
-        let label: String?
-        let messages: [MessageDTO]?
-    }
-    private struct MessageDTO: Decodable {
+    /// A message's fields, validated leniently: missing or null optional fields are `nil`,
+    /// while a present field of the wrong JSON type marks the whole message malformed.
+    private struct MessageFields {
         let target: String?
         let secondsToArrival: String?
         let arrivalTimeMessage: String?
         let lineColor: String?
         let headSign: String?
         let lastUpdated: String?
+        let isMalformed: Bool
+
+        init(_ json: [String: Any]) {
+            var wrongType = false
+            func string(_ key: String) -> String? {
+                guard let raw = json[key], !(raw is NSNull) else { return nil }
+                if let value = raw as? String { return value }
+                wrongType = true
+                return nil
+            }
+
+            target = string("target")
+            // The feed sends seconds as a string; tolerate a bare number too.
+            if let raw = json["secondsToArrival"], !(raw is NSNull) {
+                if let text = raw as? String {
+                    secondsToArrival = text
+                } else if let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+                    secondsToArrival = number.stringValue
+                } else {
+                    secondsToArrival = nil
+                    wrongType = true
+                }
+            } else {
+                secondsToArrival = nil
+            }
+            arrivalTimeMessage = string("arrivalTimeMessage")
+            lineColor = string("lineColor")
+            headSign = string("headSign")
+            lastUpdated = string("lastUpdated")
+            isMalformed = wrongType
+        }
     }
 
     /// Parses the `ridepath.json` payload. Unknown stations, labels, and malformed
-    /// messages are skipped; non-JSON or a missing `results` array throws `.invalidResponse`.
+    /// messages are skipped, as is any station, destination, or message record of the wrong
+    /// JSON type; non-JSON, a non-object top level, or a missing `results` array throws `.invalidResponse`.
     public static func parseSnapshot(_ data: Data, fetchedAt: Date) throws -> PATHSnapshot {
-        let feed: FeedDTO
-        do {
-            feed = try JSONDecoder().decode(FeedDTO.self, from: data)
-        } catch {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw PATHError.invalidResponse("malformed realtime JSON")
         }
-        guard let results = feed.results else {
+        guard let results = root["results"] as? [Any] else {
             throw PATHError.invalidResponse("missing results")
         }
 
         var boards: [StationCode: [Direction: [TrainArrival]]] = [:]
         var seenIDs: [String: Int] = [:]
-        for result in results {
-            guard let raw = result.consideredStation, let station = StationCode(rawValue: raw) else { continue }
-            for destination in result.destinations ?? [] {
-                guard let label = destination.label, let direction = Direction(rawValue: label) else { continue }
+        for case let result as [String: Any] in results {
+            guard let raw = result["consideredStation"] as? String, let station = StationCode(rawValue: raw) else { continue }
+            for case let destination as [String: Any] in result["destinations"] as? [Any] ?? [] {
+                guard let label = destination["label"] as? String, let direction = Direction(rawValue: label),
+                      let messages = destination["messages"] as? [Any] else { continue }
                 var trains = boards[station]?[direction] ?? []
-                for message in destination.messages ?? [] {
-                    guard let arrival = makeArrival(message, station: station, direction: direction) else { continue }
+                for case let json as [String: Any] in messages {
+                    guard let arrival = makeArrival(MessageFields(json), station: station, direction: direction) else { continue }
                     let duplicates = seenIDs[arrival.id, default: 0]
                     seenIDs[arrival.id] = duplicates + 1
                     trains.append(duplicates == 0 ? arrival : arrival.withID("\(arrival.id)#\(duplicates)"))
@@ -123,8 +144,9 @@ public struct PATHClient: Sendable {
         return PATHSnapshot(fetchedAt: fetchedAt, boards: boards)
     }
 
-    private static func makeArrival(_ m: MessageDTO, station: StationCode, direction: Direction) -> TrainArrival? {
-        guard let secondsText = m.secondsToArrival?.trimmingCharacters(in: .whitespaces),
+    private static func makeArrival(_ m: MessageFields, station: StationCode, direction: Direction) -> TrainArrival? {
+        guard !m.isMalformed,
+              let secondsText = m.secondsToArrival?.trimmingCharacters(in: .whitespaces),
               let seconds = Double(secondsText), seconds.isFinite,
               let updatedText = m.lastUpdated,
               let lastUpdated = PATHDateParser.parse(updatedText) else { return nil }
